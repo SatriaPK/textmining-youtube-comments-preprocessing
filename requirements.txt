@@ -5,7 +5,7 @@
 flask>=2.3
 pyspark>=3.4
 nltk>=3.8
-spacy>=3.7
+spacy>=3.7.0,<3.8.0
 PySastrawi>=1.0
 gensim>=4.3
 pandas>=2.0
