@@ -1,6 +1,9 @@
 # Data
 data/raw/
 data/models/
+.documentation
+.claude
+.code-review-graph
 
 # Python
 __pycache__/
@@ -25,3 +28,6 @@ Thumbs.db
 
 # Jupyter
 .ipynb_checkpoints/
+
+#api
+.env
