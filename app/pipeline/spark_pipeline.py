@@ -13,6 +13,8 @@ from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql.types import ArrayType, StringType, StructField, StructType
 
 from app.pipeline.cleaning import clean_post, normalize_slang
+from app.pipeline.tokenizer import tokenize_nltk, tokenize_spacy
+from app.pipeline.stemmer import stem_tokens
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +44,23 @@ def register_udfs(spark: SparkSession) -> None:
         lambda t: normalize_slang(t),
         StringType(),
     )
+    spark.udf.register(
+    "tokenize_nltk_udf",
+    tokenize_nltk,
+    ArrayType(StringType())
+    )
+
+    spark.udf.register(
+        "tokenize_spacy_udf",
+        tokenize_spacy,
+        ArrayType(StringType())
+    )
+
+    spark.udf.register(
+        "stem_tokens_udf",
+        stem_tokens,
+        ArrayType(StringType())
+    )
 
 
 def build_pipeline(spark: SparkSession) -> Pipeline:
@@ -51,9 +70,9 @@ def build_pipeline(spark: SparkSession) -> Pipeline:
             statement=(
                 "SELECT id_str, text, "
                 "normalize_slang_udf(clean_post_udf(text)) AS cleaned_text, "
-                "CAST(array() AS ARRAY<STRING>) AS tokens_nltk, "
-                "CAST(array() AS ARRAY<STRING>) AS tokens_spacy, "
-                "CAST(array() AS ARRAY<STRING>) AS tokens_stemmed "
+                "tokenize_nltk_udf(normalize_slang_udf(clean_post_udf(text))) AS tokens_nltk, "
+                "tokenize_spacy_udf(normalize_slang_udf(clean_post_udf(text))) AS tokens_spacy, "
+                "stem_tokens_udf(tokenize_nltk_udf(normalize_slang_udf(clean_post_udf(text)))) AS tokens_stemmed "
                 "FROM __THIS__"
             )
         )
