@@ -2,9 +2,11 @@ from nltk.tokenize import word_tokenize
 import spacy
 import re
 
+from app.pipeline.normalizer import remove_stopwords
+
 try:
     nlp = spacy.load("id_core_news_sm")
-except:
+except OSError:
     nlp = spacy.blank("id")
 
 
@@ -24,13 +26,13 @@ def _clean_tokens(tokens):
 
 def tokenize_nltk(text: str) -> list[str]:
     tokens = word_tokenize(text)
-    return _clean_tokens(tokens)
+    return remove_stopwords(_clean_tokens(tokens))
 
 
 def tokenize_spacy(text: str) -> list[str]:
     doc = nlp(text)
     tokens = [token.text for token in doc]
-    return _clean_tokens(tokens)
+    return remove_stopwords(_clean_tokens(tokens))
 
 
 def compare_tokenizers(text: str) -> dict:
