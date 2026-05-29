@@ -83,8 +83,6 @@ def crawl_posts(
     return _enforce_schema(df)
 
 
-
-
 def _normalize_date(value: Optional[str], field: str) -> Optional[str]:
     if not value:
         return None
