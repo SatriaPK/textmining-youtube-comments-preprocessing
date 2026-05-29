@@ -20,28 +20,6 @@ def train_word2vec(
     sg: int = 1,
     save_path: Optional[str] = DEFAULT_MODEL_PATH,
 ) -> Word2Vec:
-    """
-    Train model Word2Vec dari tokenized sentences.
-
-    Parameters
-    ----------
-    sentences : list[list[str]]
-        List kalimat yang sudah ditokenisasi.
-    vector_size : int
-        Dimensi vector embedding.
-    window : int
-        Context window size.
-    min_count : int
-        Minimal frekuensi kata agar masuk vocabulary.
-    workers : int
-        Jumlah thread worker.
-    sg : int
-        1 = Skip-Gram
-        0 = CBOW
-    save_path : str | None
-        Path penyimpanan model.
-    """
-
     if not sentences:
         raise ValueError("Sentences tidak boleh kosong")
 
@@ -65,10 +43,6 @@ def get_similar_words(
     word: str,
     topn: int = 10,
 ) -> list[tuple[str, float]]:
-    """
-    Ambil kata yang paling mirip berdasarkan cosine similarity.
-    """
-
     if word not in model.wv:
         return []
 
@@ -87,10 +61,6 @@ def save_model(
     model: Word2Vec,
     path: str = DEFAULT_MODEL_PATH,
 ) -> None:
-    """
-    Simpan model Word2Vec ke file.
-    """
-
     model_path = Path(path)
 
     model_path.parent.mkdir(
@@ -104,10 +74,6 @@ def save_model(
 def load_model(
     path: str = DEFAULT_MODEL_PATH,
 ) -> Word2Vec:
-    """
-    Load model Word2Vec yang sudah disimpan.
-    """
-
     model_path = Path(path)
 
     if not model_path.exists():
