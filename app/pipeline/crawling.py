@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import logging
 import os
+import re
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
@@ -29,6 +31,7 @@ SORT_POPULAR = 0
 DEFAULT_SAMPLE_PATH = (
     Path(__file__).resolve().parents[2] / "data" / "sample" / "sample_posts.csv"
 )
+DEFAULT_RAW_DIR = Path(__file__).resolve().parents[2] / "data" / "raw"
 
 _INDO_STOPWORDS = {
     "yang", "dan", "di", "ini", "itu", "untuk", "dengan", "tidak", "ada",
@@ -83,6 +86,26 @@ def crawl_posts(
     return _enforce_schema(df)
 
 
+def _slugify(text: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "_", (text or "").lower()).strip("_")
+    return slug or "query"
+
+
+def save_raw_posts(
+    df: pd.DataFrame,
+    query: str,
+    *,
+    raw_dir: Optional[str | Path] = None,
+) -> Path:
+    # Simpan hasil crawl MENTAH (sebelum pipeline) ke data/raw/ untuk perbandingan.
+    # Disk lokal saja (gitignored), tidak ke Mongo karena raw berat.
+    out_dir = Path(raw_dir) if raw_dir else DEFAULT_RAW_DIR
+    out_dir.mkdir(parents=True, exist_ok=True)
+    ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+    path = out_dir / f"raw_{_slugify(query)}_{ts}.csv"
+    df.to_csv(path, index=False)
+    logger.info("Saved %d raw rows -> %s", len(df), path)
+    return path
 
 
 def _normalize_date(value: Optional[str], field: str) -> Optional[str]:
