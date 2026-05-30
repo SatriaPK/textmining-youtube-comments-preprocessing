@@ -122,3 +122,28 @@ def save_analysis(
         },
         upsert=True,
     )
+
+
+def get_posts(
+    query: str,
+    *,
+    page: int = 1,
+    page_size: int = 100,
+    collection: str = "posts",
+) -> dict:
+    # Ambil preprocessed posts per query secara paginated (response /process
+    # cuma kirim halaman pertama; sisanya diambil lewat endpoint ini).
+    col = get_db()[collection]
+    total = col.count_documents({"query": query})
+    cursor = (
+        col.find({"query": query}, {"_id": 0, "query": 0})
+        .sort("id_str", 1)
+        .skip((page - 1) * page_size)
+        .limit(page_size)
+    )
+    return {
+        "page": page,
+        "page_size": page_size,
+        "total": total,
+        "posts": list(cursor),
+    }

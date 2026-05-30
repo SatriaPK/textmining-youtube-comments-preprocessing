@@ -24,6 +24,8 @@ logger = logging.getLogger(__name__)
 
 SCHEMA_COLUMNS = ["id_str", "text", "created_at", "username"]
 DEFAULT_VIDEOS_PER_QUERY = 5
+SEARCH_BATCH = 20          # video tambahan tiap iterasi saat target belum penuh
+MAX_VIDEOS_SCANNED = 300   # batas aman total video di-scan per request
 YOUTUBE_VIDEO_ID_LEN = 11
 SORT_RECENT = 1
 SORT_POPULAR = 0
@@ -130,10 +132,6 @@ def _crawl_via_youtube(
 ) -> pd.DataFrame:
     from youtube_comment_downloader import YoutubeCommentDownloader
 
-    video_ids = _resolve_video_ids(query, videos_per_query)
-    if not video_ids:
-        raise RuntimeError(f"Tidak ada video YouTube ditemukan untuk query={query!r}")
-
     sort_flag = SORT_RECENT if sort.lower() == "recent" else SORT_POPULAR
     downloader = YoutubeCommentDownloader()
 
@@ -141,15 +139,15 @@ def _crawl_via_youtube(
     end_ts = pd.Timestamp(end_date, tz="UTC") if end_date else None
 
     rows: list[dict] = []
-    for video_id in video_ids:
-        if len(rows) >= max_results:
-            break
+
+    def _harvest(video_id: str) -> None:
+        # Panen komentar satu video sampai rows mencapai max_results.
         url = f"https://www.youtube.com/watch?v={video_id}"
         try:
             comments = downloader.get_comments_from_url(url, sort_by=sort_flag)
         except Exception as exc:  # noqa: BLE001
             logger.warning("Skip video %s: %s", video_id, exc)
-            continue
+            return
 
         for c in comments:
             if len(rows) >= max_results:
@@ -177,6 +175,31 @@ def _crawl_via_youtube(
                     "username": c.get("author") or "",
                 }
             )
+
+    # Query langsung video ID/URL → satu video saja.
+    direct = _extract_video_id(query)
+    if direct:
+        _harvest(direct)
+        return pd.DataFrame(rows, columns=SCHEMA_COLUMNS)
+
+    # Keyword → iterative search: tambah video bertahap sampai max_results
+    # kepenuhan atau pool video habis (dibatasi MAX_VIDEOS_SCANNED).
+    seen: set[str] = set()
+    search_n = max(videos_per_query, SEARCH_BATCH)
+    while len(rows) < max_results and len(seen) < MAX_VIDEOS_SCANNED:
+        candidates = _resolve_video_ids(query, search_n)
+        fresh = [v for v in candidates if v not in seen]
+        if not fresh:
+            break  # search tidak memberi video baru → berhenti
+        for vid in fresh:
+            if len(rows) >= max_results or len(seen) >= MAX_VIDEOS_SCANNED:
+                break
+            seen.add(vid)
+            _harvest(vid)
+        search_n += SEARCH_BATCH
+
+    if not seen:
+        raise RuntimeError(f"Tidak ada video YouTube ditemukan untuk query={query!r}")
 
     return pd.DataFrame(rows, columns=SCHEMA_COLUMNS)
 

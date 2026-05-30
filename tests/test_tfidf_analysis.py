@@ -1,8 +1,9 @@
 import os
+import sys
 import pytest
 
-os.environ["PYSPARK_PYTHON"] = "python"
-os.environ["PYSPARK_DRIVER_PYTHON"] = "python"
+os.environ["PYSPARK_PYTHON"] = sys.executable
+os.environ["PYSPARK_DRIVER_PYTHON"] = sys.executable
 
 from pyspark.sql import SparkSession
 
@@ -89,12 +90,12 @@ def test_compare_bow_tfidf(sample_tfidf_df):
 
     for item in result:
         assert "term" in item
-        assert "bow_score" in item
-        assert "tfidf_score" in item
+        assert "bow" in item
+        assert "tfidf" in item
 
         assert isinstance(item["term"], str)
-        assert isinstance(item["bow_score"], float)
-        assert isinstance(item["tfidf_score"], float)
+        assert isinstance(item["bow"], int)
+        assert isinstance(item["tfidf"], float)
 
 
 def test_compute_similarity(sample_tfidf_df):
@@ -105,15 +106,15 @@ def test_compute_similarity(sample_tfidf_df):
     assert isinstance(result, list)
 
     for item in result:
-        assert "doc_1" in item
-        assert "doc_2" in item
-        assert "similarity" in item
+        assert "post_a" in item
+        assert "post_b" in item
+        assert "score" in item
 
-        assert isinstance(item["doc_1"], str)
-        assert isinstance(item["doc_2"], str)
-        assert isinstance(item["similarity"], float)
+        assert isinstance(item["post_a"], str)
+        assert isinstance(item["post_b"], str)
+        assert isinstance(item["score"], float)
 
-        assert 0.0 <= item["similarity"] <= 1.0
+        assert 0.0 <= item["score"] <= 1.0
 
 
 def test_compute_similarity_sorted(sample_tfidf_df):
@@ -122,7 +123,7 @@ def test_compute_similarity_sorted(sample_tfidf_df):
     )
 
     similarities = [
-        item["similarity"]
+        item["score"]
         for item in result
     ]
 
