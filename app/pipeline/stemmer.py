@@ -1,6 +1,7 @@
-from Sastrawi.Stemmer.StemmerFactory import StemmerFactory
+# stemming sastrawi untuk mengubah kata berimbuhan menjadi kata dasar 
+from Sastrawi.Stemmer.StemmerFactory import StemmerFactory # import StemmerFactory dari Sastrawi (library pemrosesan bahasa Indonesia yang populer)
 
-factory = StemmerFactory()
+factory = StemmerFactory() # membuat 
 stemmer = factory.create_stemmer()
 
 
