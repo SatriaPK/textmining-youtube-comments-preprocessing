@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Corpus Dissection — Text Mining Komentar YouTube</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;0,9..144,900;1,9..144,500;1,9..144,900&family=JetBrains+Mono:ital,wght@0,400;0,500;0,700;1,400&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+</head>
+<body>
+  <div class="grain" aria-hidden="true"></div>
+
+  <header class="masthead">
+    <div class="masthead__edition">
+      <span>EDISI BIG DATA</span>
+      <span class="masthead__dot">&bull;</span>
+      <span>ANALISIS TEKS BAHASA INDONESIA</span>
+      <span class="masthead__date" id="edition-date"></span>
+    </div>
+    <div class="masthead__rule"></div>
+    <h1 class="masthead__title">
+      Corpus<em>Dissection</em>
+    </h1>
+    <p class="masthead__lede">
+      Membedah komentar YouTube tahap demi tahap &mdash; dari teks mentah,
+      pembersihan, tokenisasi <span class="ink-red">NLTK</span> vs
+      <span class="ink-blue">SpaCy</span>, stemming, hingga bobot
+      <span class="sc">TF&ndash;IDF</span>.
+    </p>
+    <div class="masthead__rule masthead__rule--thin"></div>
+  </header>
+
+  <main class="sheet">
+    <!-- ┌──────────────── KONSOL INPUT ────────────────┐ -->
+    <section class="console" aria-label="Input pencarian">
+      <form id="search-form" class="console__form" autocomplete="off">
+        <div class="field field--query">
+          <label for="query">Topik / Kata Kunci / URL Video</label>
+          <input
+            id="query"
+            name="query"
+            type="text"
+            placeholder="cth. pemilu 2024  &middot;  atau  https://youtu.be/..."
+            required
+          />
+        </div>
+        <div class="field field--num">
+          <label for="max_results">Maks Komentar</label>
+          <input id="max_results" name="max_results" type="number" value="100" min="10" max="10000" step="10" />
+        </div>
+        <button type="submit" class="run-btn" id="run-btn">
+          <span class="run-btn__label">Bedah Korpus</span>
+          <span class="run-btn__arrow">&rarr;</span>
+        </button>
+      </form>
+      <p class="console__hint">
+        Pipeline: crawl &rarr; clean &rarr; tokenize &rarr; stem &rarr; TF&ndash;IDF.
+        Bila scraping gagal, sistem fallback ke dataset sampel.
+      </p>
+    </section>
+
+    <!-- status -->
+    <section id="loading" class="status" hidden>
+      <div class="status__bar"><span></span></div>
+      <p class="status__text" id="loading-text">Menjalankan PySpark pipeline&hellip;</p>
+    </section>
+
+    <section id="error" class="status status--error" hidden>
+      <p class="status__text" id="error-text"></p>
+    </section>
+
+    <!-- ┌──────────────── HASIL ────────────────┐ -->
+    <section id="results" hidden>
+
+      <!-- ringkasan -->
+      <div class="summary">
+        <div class="summary__figure">
+          <span class="summary__num" id="sum-total">0</span>
+          <span class="summary__unit">komentar diproses</span>
+        </div>
+        <div class="summary__meta">
+          <div class="summary__row">
+            <span class="k">Query</span><span class="v" id="sum-query">&mdash;</span>
+          </div>
+          <div class="summary__row">
+            <span class="k">Tersimpan</span><span class="v" id="sum-collections">&mdash;</span>
+          </div>
+          <div class="summary__row">
+            <span class="k">Raw file</span><span class="v mono-sm" id="sum-rawfile">&mdash;</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 01 tahapan -->
+      <section class="panel">
+        <h2 class="panel__title"><span class="panel__no">01</span> Tahapan Preprocessing</h2>
+        <p class="panel__sub">Pilih tahap untuk memeriksa transformasi teks per komentar.</p>
+        <div class="tabrail" id="stage-tabs" role="tablist">
+          <button class="tab is-active" data-stage="raw">Raw</button>
+          <button class="tab" data-stage="cleaned">Cleaned</button>
+          <button class="tab" data-stage="tokens_nltk">NLTK</button>
+          <button class="tab" data-stage="tokens_spacy">SpaCy</button>
+          <button class="tab" data-stage="stemmed">Stemmed</button>
+        </div>
+        <div id="stage-view" class="stage-view"></div>
+        <p class="panel__foot" id="stage-foot"></p>
+      </section>
+
+      <!-- 02 NLTK vs SpaCy -->
+      <section class="panel">
+        <h2 class="panel__title"><span class="panel__no">02</span> NLTK <em>versus</em> SpaCy</h2>
+        <p class="panel__sub">
+          Token unik di satu tokenizer ditandai &mdash;
+          <span class="legend legend--red">hanya NLTK</span>
+          <span class="legend legend--blue">hanya SpaCy</span>
+          token bersama tampil polos.
+        </p>
+        <div id="compare-view" class="compare"></div>
+        <p class="panel__foot" id="compare-foot"></p>
+      </section>
+
+      <!-- 03 TF-IDF -->
+      <section class="panel">
+        <h2 class="panel__title"><span class="panel__no">03</span> Bobot <span class="sc">TF&ndash;IDF</span></h2>
+        <p class="panel__sub">Term paling berpengaruh di seluruh korpus.</p>
+
+        <div class="cloud" id="wordcloud" aria-label="Word cloud term TF-IDF"></div>
+
+        <div class="tfidf-grid">
+          <figure class="chart-wrap">
+            <figcaption>Top Term &mdash; skor TF&ndash;IDF</figcaption>
+            <canvas id="tfidf-chart"></canvas>
+          </figure>
+
+          <div class="bow-wrap">
+            <h3 class="bow-title">TF&ndash;IDF vs Bag-of-Words</h3>
+            <div class="bow-scroll">
+              <table class="bow-table">
+                <thead>
+                  <tr><th>Term</th><th class="num">TF&ndash;IDF</th><th class="num">BoW</th></tr>
+                </thead>
+                <tbody id="bow-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 04 kemiripan (opsional) -->
+      <section class="panel" id="sim-panel" hidden>
+        <h2 class="panel__title"><span class="panel__no">04</span> Kemiripan Antar Komentar</h2>
+        <p class="panel__sub">Pasangan komentar dengan cosine similarity tertinggi.</p>
+        <div class="bow-scroll">
+          <table class="bow-table">
+            <thead><tr><th>Komentar A</th><th>Komentar B</th><th class="num">Cosine</th></tr></thead>
+            <tbody id="sim-body"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 05 word2vec (opsional) -->
+      <section class="panel" id="w2v-panel" hidden>
+        <h2 class="panel__title"><span class="panel__no">05</span> Kata Serupa <span class="sc">Word2Vec</span></h2>
+        <div id="w2v-view" class="w2v"></div>
+      </section>
+
+    </section>
+  </main>
+
+  <footer class="colophon">
+    <div class="masthead__rule masthead__rule--thin"></div>
+    <p>
+      Proyek UAS Big Data &mdash; Text Mining &middot; PySpark + Flask &middot;
+      Komentar YouTube Bahasa Indonesia.
+    </p>
+  </footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="{{ url_for('static', filename='js/main.js') }}"></script>
+</body>
+</html>

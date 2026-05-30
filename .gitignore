@@ -4,6 +4,9 @@ data/models/
 .documentation
 .claude
 .code-review-graph
+graphify-out
+notebooks
+docs
 
 # Python
 __pycache__/
