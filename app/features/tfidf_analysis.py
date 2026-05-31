@@ -7,16 +7,13 @@ from __future__ import annotations
 from typing import Any
 
 from pyspark.ml.feature import BucketedRandomProjectionLSH, Normalizer
-from pyspark.ml.linalg import SparseVector
+from pyspark.ml.linalg import SparseVector, VectorUDT
+from pyspark.sql.types import MapType, StringType, FloatType
 from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
 from pyspark.sql.window import Window
+from pyspark.sql.functions import col, explode, sum as _sum
 
-# Scalable cosine similarity via LSH. We L2-normalize the TF-IDF vectors so that
-# Euclidean distance maps to cosine: for unit vectors ||a-b||^2 = 2 - 2*cos,
-# i.e. cos = 1 - dist^2 / 2. BucketedRandomProjectionLSH then approximates the
-# near-neighbour pairs without the O(n^2) all-pairs blowup that overflows the
-# Mongo doc / JSON response at large corpora.
 _LSH_BUCKET_LENGTH = 2.0
 _LSH_NUM_HASH_TABLES = 3
 _LSH_DISTANCE_THRESHOLD = 1.4142  # ~sqrt(2): keeps pairs with cosine >= ~0
@@ -27,9 +24,6 @@ def _vector_to_pairs(
     vector: SparseVector,
     vocabulary: list[str],
 ) -> list[tuple[str, float]]:
-    """
-    Convert SparseVector menjadi pasangan (term, score).
-    """
     pairs = []
 
     for idx, value in zip(vector.indices, vector.values):
@@ -44,35 +38,37 @@ def extract_top_n(
     vocabulary: list[str],
     n: int = 20,
 ) -> list[dict[str, Any]]:
-    """
-    Ambil top-N term TF-IDF tertinggi dari seluruh dokumen.
-    """
+    spark = tfidf_df.sparkSession
+    vocab_broadcast = spark.sparkContext.broadcast(vocabulary)
 
-    scores: dict[str, float] = {}
-
-    rows = tfidf_df.select("tfidf_vector").collect()
-
-    for row in rows:
-        vector = row.tfidf_vector
-
+    def vec_to_scores(vector):
         if vector is None:
-            continue
+            return {}
+        vocab = vocab_broadcast.value
+        return {
+            vocab[int(i)]: float(v)
+            for i, v in zip(vector.indices, vector.values)
+            if int(i) < len(vocab)
+        }
 
-        for term, score in _vector_to_pairs(vector, vocabulary):
-            scores[term] = scores.get(term, 0.0) + score
+    vec_to_map_udf = F.udf(vec_to_scores, MapType(StringType(), FloatType()))
 
-    sorted_terms = sorted(
-        scores.items(),
-        key=lambda x: x[1],
-        reverse=True,
+    # Agregasi sepenuhnya di Spark, tidak ada collect() pada data besar
+    rows = (
+        tfidf_df
+        .select(F.explode(vec_to_map_udf("tfidf_vector")).alias("term", "score"))
+        .groupBy("term")
+        .agg(F.sum("score").alias("total_score"))
+        .orderBy(F.col("total_score").desc())
+        .limit(n)
+        .collect()   # collect hanya n baris hasil akhir, bukan 10.000 baris
     )
 
+    vocab_broadcast.unpersist()
+
     return [
-        {
-            "term": term,
-            "score": round(score, 6),
-        }
-        for term, score in sorted_terms[:n]
+        {"term": row["term"], "score": round(row["total_score"], 6)}
+        for row in rows
     ]
 
 
@@ -80,9 +76,6 @@ def compare_bow_tfidf(
     tfidf_df: DataFrame,
     vocabulary: list[str],
 ) -> list[dict[str, Any]]:
-    """
-    Bandingkan total Bag-of-Words vs TF-IDF score.
-    """
 
     bow_scores: dict[str, float] = {}
     tfidf_scores: dict[str, float] = {}
@@ -132,13 +125,6 @@ def compute_similarity(
     *,
     top_k: int = _SIMILARITY_TOP_K,
 ) -> list[dict[str, Any]]:
-    """
-    Top-K dokumen paling mirip per dokumen, berbasis cosine similarity.
-
-    Memakai Spark BucketedRandomProjectionLSH (approxSimilarityJoin) di atas
-    vektor TF-IDF yang sudah dinormalisasi L2, sehingga skalabel ke korpus besar
-    tanpa menghitung seluruh pasangan O(n^2).
-    """
 
     base = tfidf_df.select("id_str", "tfidf_vector").filter(
         F.col("tfidf_vector").isNotNull()

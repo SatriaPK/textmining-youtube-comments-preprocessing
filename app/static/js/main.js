@@ -1,5 +1,5 @@
 /* Corpus Dissection — UI controller.
-   Fetch POST /api/process -> render stages, NLTK/SpaCy diff, TF-IDF cloud+chart+BoW. */
+   Fetch POST /api/process & /api/upload -> render stages, NLTK/SpaCy diff, TF-IDF cloud+chart+BoW. */
 
 "use strict";
 
@@ -11,36 +11,109 @@ const el = (tag, cls, txt) => {
   return n;
 };
 
-let DATA = null;       // last API response
-let chart = null;      // Chart.js instance
-const MAX_DOCS = 40;   // cap rendered rows for perf
+let DATA = null;       
+let chart = null;      
+const MAX_DOCS = 40;   
 
 document.addEventListener("DOMContentLoaded", () => {
   $("#edition-date").textContent = new Date().toLocaleDateString("id-ID", {
     day: "numeric", month: "long", year: "numeric",
   });
-  $("#search-form").addEventListener("submit", onSubmit);
+  
+  $("#search-form").addEventListener("submit", (e) => handlePipelineSubmit(e, "crawl"));
+  $("#upload-form").addEventListener("submit", (e) => handlePipelineSubmit(e, "upload"));
   $("#stage-tabs").addEventListener("click", onStageTab);
+
+  initFormToggler();
 });
 
-/* ---------------- request ---------------- */
-async function onSubmit(e) {
+/* ---------------- Toggler Form & Input File ---------------- */
+function initFormToggler() {
+  const btnCrawl = $("#mode-crawl");
+  const btnUpload = $("#mode-upload");
+  const formCrawl = $("#search-form");
+  const formUpload = $("#upload-form");
+
+  btnCrawl.addEventListener("click", (e) => {
+    e.preventDefault();
+    // Atur status aktif tombol tab
+    btnCrawl.classList.add("is-active");
+    btnUpload.classList.remove("is-active");
+    
+    // Tampilkan form crawl, sembunyikan form upload
+    formCrawl.style.display = "flex";
+    formUpload.style.display = "none";
+    
+    // Sesuaikan validasi wajib isi
+    $("#query").setAttribute("required", "");
+    $("#upload-query").removeAttribute("required");
+    $("#csv-file").removeAttribute("required");
+  });
+
+  btnUpload.addEventListener("click", (e) => {
+    e.preventDefault();
+    // Atur status aktif tombol tab
+    btnUpload.classList.add("is-active");
+    btnCrawl.classList.remove("is-active");
+    
+    // Tampilkan form upload, sembunyikan form crawl
+    formUpload.style.display = "flex";
+    formCrawl.style.display = "none";
+    
+    // Sesuaikan validasi wajib isi
+    $("#upload-query").setAttribute("required", "");
+    $("#csv-file").setAttribute("required", "");
+    $("#query").removeAttribute("required");
+  });
+}
+
+/* ---------------- Unified Request Pipeline ---------------- */
+async function handlePipelineSubmit(e, mode) {
   e.preventDefault();
-  const query = $("#query").value.trim();
-  if (!query) return;
-  const max_results = parseInt($("#max_results").value, 10) || 100;
+  
+  let targetUrl = "/api/process";
+  let payload = null;
+  let headers = {};
+  let infoQuery = "";
 
   setBusy(true);
   hide("#error");
   hide("#results");
   show("#loading");
-  $("#loading-text").textContent = `Crawl & PySpark pipeline untuk "${query}"…`;
+
+  if (mode === "crawl") {
+    const query = $("#query").value.trim();
+    if (!query) return;
+    const max_results = parseInt($("#max_results").value, 10) || 100;
+    
+    infoQuery = query;
+    targetUrl = "/api/process";
+    headers = { "Content-Type": "application/json" };
+    payload = JSON.stringify({ query, max_results });
+  } else {
+    const query = $("#upload-query").value.trim();
+    const fileInput = $("#csv-file");
+    if (!query || fileInput.files.length === 0) {
+      fail("Field 'query' dan file CSV wajib diisi.");
+      setBusy(false);
+      hide("#loading");
+      return;
+    }
+
+    infoQuery = query;
+    targetUrl = "/api/upload";
+    payload = new FormData();
+    payload.append("query", query);
+    payload.append("file", fileInput.files[0]);
+  }
+
+  $("#loading-text").textContent = `Menjalankan PySpark pipeline untuk "${infoQuery}"…`;
 
   try {
-    const res = await fetch("/api/process", {
+    const res = await fetch(targetUrl, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ query, max_results }),
+      headers: headers,
+      body: payload,
     });
     const json = await res.json();
     if (!res.ok || json.status !== "success") {
@@ -57,10 +130,17 @@ async function onSubmit(e) {
 }
 
 function setBusy(b) {
-  const btn = $("#run-btn");
-  btn.disabled = b;
-  btn.querySelector(".run-btn__label").textContent = b ? "Memproses…" : "Bedah Korpus";
+  const btnCrawl = $("#run-btn");
+  const btnUpload = $("#upload-btn");
+  
+  btnCrawl.disabled = b;
+  btnUpload.disabled = b;
+  
+  const currentLabel = b ? "Memproses…" : "Bedah Korpus";
+  btnCrawl.querySelector(".run-btn__label").textContent = currentLabel;
+  btnUpload.querySelector(".run-btn__label").textContent = currentLabel;
 }
+
 function show(s) { $(s).hidden = false; }
 function hide(s) { $(s).hidden = true; }
 function fail(msg) {
@@ -70,7 +150,6 @@ function fail(msg) {
 
 /* ---------------- render ---------------- */
 function render(d) {
-  // summary
   $("#sum-total").textContent = (d.total_post ?? 0).toLocaleString("id-ID");
   $("#sum-query").textContent = d.query || "—";
   const cols = d.persisted?.mongo_collections || [];
@@ -181,7 +260,7 @@ function renderCloud() {
   items.forEach((d) => {
     const w = weightOf(d);
     const t = max === min ? 0.5 : (w - min) / (max - min);
-    const size = 15 + t * 56;                 // 15px..71px
+    const size = 15 + t * 56;                 
     const span = el("span", "cloud__w", textOf(d));
     span.style.fontSize = size.toFixed(1) + "px";
     span.style.color = t > 0.66 ? "var(--red)" : t > 0.33 ? "var(--ink)" : "var(--ink-faint)";

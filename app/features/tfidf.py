@@ -22,9 +22,7 @@ TFIDF_COLUMNS = [
     "id_str",
     "tokens_stemmed",
     "tf_vector",
-    "idf_vector",
     "tfidf_vector",
-    "vocabulary",
 ]
 
 
@@ -94,6 +92,7 @@ def compute_idf(
 def _apply_idf(tf_vec: Optional[SparseVector], idf: list[float]) -> Optional[SparseVector]:
     if tf_vec is None:
         return None
+    
     indices = list(tf_vec.indices)
     values = [float(val * idf[idx]) for idx, val in zip(tf_vec.indices, tf_vec.values)]
     return SparseVector(tf_vec.size, indices, values)
@@ -105,7 +104,7 @@ def compute_tfidf(
     *,
     tf_mode: TFMode = "raw_count",
     idf_mode: IDFMode = "smooth",
-) -> DataFrame:
+) -> tuple[DataFrame, list[str], list[float]]:  # return vocab & idf juga
     tf_df, cv_model = compute_tf(df, token_col, mode=tf_mode)
     vocab = list(cv_model.vocabulary)
     vocab_size = len(vocab)
@@ -122,16 +121,9 @@ def compute_tfidf(
     )
 
     out = tf_df.withColumn("tfidf_vector", apply_idf_udf("tf_vector"))
-    out = out.withColumn(
-        "idf_vector",
-        F.array(*[F.lit(float(x)) for x in idf_values]).cast(ArrayType(FloatType())),
-    )
-    out = out.withColumn(
-        "vocabulary",
-        F.array(*[F.lit(t) for t in vocab]),
-    )
 
     if token_col != "tokens_stemmed":
         out = out.withColumnRenamed(token_col, "tokens_stemmed")
 
-    return out.select(*TFIDF_COLUMNS)
+    # vocab dan idf_values dikembalikan terpisah, bukan disimpan per-baris
+    return out.select(*TFIDF_COLUMNS), vocab, idf_values

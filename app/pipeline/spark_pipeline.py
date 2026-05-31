@@ -69,13 +69,25 @@ def build_pipeline(spark: SparkSession) -> Pipeline:
         SQLTransformer(
             statement=(
                 "SELECT id_str, text, "
-                "normalize_slang_udf(clean_post_udf(text)) AS cleaned_text, "
-                "tokenize_nltk_udf(normalize_slang_udf(clean_post_udf(text))) AS tokens_nltk, "
-                "tokenize_spacy_udf(normalize_slang_udf(clean_post_udf(text))) AS tokens_spacy, "
-                "stem_tokens_udf(tokenize_nltk_udf(normalize_slang_udf(clean_post_udf(text)))) AS tokens_stemmed "
+                "normalize_slang_udf(clean_post_udf(text)) AS cleaned_text "
                 "FROM __THIS__"
             )
-        )
+        ),
+        SQLTransformer(
+            statement=(
+                "SELECT id_str, text, cleaned_text, "
+                "tokenize_nltk_udf(cleaned_text) AS tokens_nltk, "
+                "tokenize_spacy_udf(cleaned_text) AS tokens_spacy "
+                "FROM __THIS__"
+            )
+        ),
+        SQLTransformer(
+            statement=(
+                "SELECT id_str, text, cleaned_text, tokens_nltk, tokens_spacy, "
+                "stem_tokens_udf(tokens_nltk) AS tokens_stemmed "
+                "FROM __THIS__"
+            )
+        ),
     ]
     return Pipeline(stages=stages)
 
@@ -113,7 +125,6 @@ def _to_spark_df(spark: SparkSession, df: Union[DataFrame, "object"]) -> DataFra
 
 
 def get_or_create_spark(app_name: str = "text-mining-pipeline") -> SparkSession:
-    # Pastikan worker Python = driver Python (cegah PYTHON_VERSION_MISMATCH).
     import os
     import sys
 
@@ -122,10 +133,17 @@ def get_or_create_spark(app_name: str = "text-mining-pipeline") -> SparkSession:
 
     return (
         SparkSession.builder.appName(app_name)
-        .master("local[*]")
-        .config("spark.sql.shuffle.partitions", "4")
-        .config("spark.driver.memory", "1g")
-        .getOrCreate()
+            .master("local[2]")
+            .config("spark.driver.memory", "2g")
+            .config("spark.executor.memory", "2g")
+            .config("spark.python.worker.memory", "256m")
+            .config("spark.driver.maxResultSize", "512m")
+            .config("spark.sql.shuffle.partitions", "4")
+            .config("spark.memory.fraction", "0.6")
+            .config("spark.memory.storageFraction", "0.3")
+            .config("spark.sql.execution.arrow.pyspark.enabled", "true")
+            .config("spark.serializer", "org.apache.spark.serializer.KryoSerializer")
+            .getOrCreate()
     )
 
 

@@ -51,56 +51,67 @@ def _vec_to_dict(vec: Optional[SparseVector], vocab: list[str]) -> dict[str, flo
 
 
 def save_preprocessed(df: DataFrame, query: str, *, collection: str = "posts") -> int:
-    # df sesuai schema Preprocessed (id_str, text, cleaned_text, tokens_*).
     col = get_db()[collection]
+    col.delete_many({"query": query})
+
     docs = []
-    for row in df.collect():
+    count = 0
+    for row in df.toLocalIterator():
         doc = row.asDict(recursive=True)
         doc["query"] = query
         docs.append(doc)
-    col.delete_many({"query": query})
+
+        if len(docs) >= 100:
+            col.insert_many(docs)
+            count += len(docs)
+            docs = []
+            
     if docs:
         col.insert_many(docs)
-    return len(docs)
+        count += len(docs)
+    return count
 
 
 def save_tfidf(
     tfidf_df: DataFrame,
     query: str,
+    vocabulary: list[str],
     *,
     collection: str = "tfidf_docs",
     vocab_collection: str = "vocabulary",
 ) -> int:
-    # tfidf_df sesuai schema TF-IDF (output compute_tfidf).
-    # Vocabulary disimpan SEKALI per query (bukan diulang tiap baris).
-    rows = tfidf_df.collect()
-    if not rows:
-        return 0
+    vocab = vocabulary
 
     db = get_db()
-    vocab = list(rows[0].vocabulary)
     db[vocab_collection].replace_one(
         {"_id": query},
         {"_id": query, "vocabulary": vocab},
         upsert=True,
     )
 
-    docs = []
-    for row in rows:
-        docs.append(
-            {
-                "query": query,
-                "id_str": row.id_str,
-                "tokens_stemmed": list(row.tokens_stemmed) if row.tokens_stemmed else [],
-                "tf": _vec_to_dict(row.tf_vector, vocab),
-                "tfidf": _vec_to_dict(row.tfidf_vector, vocab),
-            }
-        )
-
     col = db[collection]
     col.delete_many({"query": query})
-    col.insert_many(docs)
-    return len(docs)
+
+    batch = []
+    count = 0
+    for row in tfidf_df.toLocalIterator():
+        batch.append({
+            "query": query,
+            "id_str": row.id_str,
+            "tokens_stemmed": list(row.tokens_stemmed) if row.tokens_stemmed else [],
+            "tf": _vec_to_dict(row.tf_vector, vocab),
+            "tfidf": _vec_to_dict(row.tfidf_vector, vocab),
+        })
+        if len(batch) >= 100:
+            col.insert_many(batch)
+            count += len(batch)
+            batch = []
+
+    if batch:
+        col.insert_many(batch)
+        count += len(batch)
+
+    return count
 
 
 def save_analysis(
@@ -111,7 +122,6 @@ def save_analysis(
     similarity: list[dict],
     collection: str = "analysis",
 ) -> None:
-    # Output tfidf_analysis.py (sudah list[dict], langsung BSON-ready).
     get_db()[collection].replace_one(
         {"_id": query},
         {
@@ -131,8 +141,6 @@ def get_posts(
     page_size: int = 100,
     collection: str = "posts",
 ) -> dict:
-    # Ambil preprocessed posts per query secara paginated (response /process
-    # cuma kirim halaman pertama; sisanya diambil lewat endpoint ini).
     col = get_db()[collection]
     total = col.count_documents({"query": query})
     cursor = (

@@ -13,7 +13,7 @@ def fit_count_vectorizer(
     token_col: str,
     *,
     min_df: float = 1.0,
-    vocab_size: int = 1 << 18,
+    vocab_size: int = 15000,
     output_col: str = "tf_vector",
 ) -> CountVectorizerModel:
     cv = CountVectorizer(
