@@ -1,11 +1,30 @@
 from nltk.tokenize import word_tokenize
+import nltk
 import spacy
 import re
 
 from app.pipeline.normalizer import remove_stopwords
 
 try:
-    nlp = spacy.load("id_core_news_sm")
+    nltk.data.find("tokenizers/punkt_tab")
+except LookupError as exc:
+    raise LookupError(
+        "NLTK resource 'punkt_tab' tidak ditemukan. Jalankan: "
+        "python -c \"import nltk; nltk.download('punkt_tab')\""
+    ) from exc
+
+_SPACY_DISABLE = [
+    "tok2vec",
+    "parser",
+    "ner",
+    "tagger",
+    "lemmatizer",
+    "trainable_lemmatizer",
+    "attribute_ruler",
+    "morphologizer",
+]
+try:
+    nlp = spacy.load("id_core_news_sm", disable=_SPACY_DISABLE)
 except OSError:
     nlp = spacy.blank("id")
 
@@ -33,6 +52,21 @@ def tokenize_spacy(text: str) -> list[str]:
     doc = nlp(text)
     tokens = [token.text for token in doc]
     return remove_stopwords(_clean_tokens(tokens))
+
+
+def tokenize_nltk_batch(texts: list[str]) -> list[list[str]]:
+    return [
+        remove_stopwords(_clean_tokens(word_tokenize(t or "")))
+        for t in texts
+    ]
+
+
+def tokenize_spacy_batch(texts: list[str]) -> list[list[str]]:
+    docs = nlp.pipe((t or "" for t in texts), batch_size=64)
+    return [
+        remove_stopwords(_clean_tokens([tok.text for tok in doc]))
+        for doc in docs
+    ]
 
 
 def compare_tokenizers(text: str) -> dict:

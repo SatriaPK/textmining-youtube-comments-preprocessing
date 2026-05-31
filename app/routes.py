@@ -20,22 +20,19 @@ from app.features.tfidf_analysis import (
 from app.features.word2vec import get_similar_words, train_word2vec
 from app.pipeline.crawling import crawl_posts, save_raw_posts
 from app.pipeline.spark_pipeline import get_or_create_spark, run_pipeline
+import io
+import pandas as pd
+from flask import Blueprint, Flask, jsonify, render_template, request
 
 logger = logging.getLogger(__name__)
 
-# Bound analysis outputs so the `analysis` Mongo doc stays under the 16MB BSON
-# cap and the JSON response stays usable at scale. compare_bow_tfidf and
-# compute_similarity already return descending-sorted lists, so slicing keeps
-# the top entries. Proper fix for similarity at 10k = Spark LSH.
 ANALYSIS_BOW_TOP_N = 50
 ANALYSIS_SIMILARITY_TOP_K = 200
-# Word2Vec dilatih in-memory tiap request; cari tetangga semantik untuk
-# sejumlah term TF-IDF teratas (pasangan TF-IDF vs Word2Vec untuk laporan).
+SIMILARITY_MAX_DOCS = 2000
 WORD2VEC_SEED_TERMS = 10
 WORD2VEC_TOPN = 10
-# Batas atas jumlah komentar per request (requirement dosen: sampai 10k).
+WORD2VEC_MAX_DOCS = 2000
 MAX_RESULTS_CAP = 10000
-# /process cuma kirim halaman pertama stages; sisanya via GET /api/posts.
 STAGES_PAGE_SIZE = 100
 STAGES_PAGE_MAX = 500
 
@@ -45,7 +42,6 @@ _spark: Optional[SparkSession] = None
 
 
 def _spark_session() -> SparkSession:
-    # Reuse satu SparkSession lintas request (getOrCreate singleton).
     global _spark
     if _spark is None:
         _spark = get_or_create_spark()
@@ -53,7 +49,6 @@ def _spark_session() -> SparkSession:
 
 
 def _stages_from_docs(docs: list[dict]) -> dict:
-    # Susun struktur `stages` (before/after toggle) dari dokumen preprocessed.
     return {
         "raw": [{"id": d["id_str"], "text": d.get("text")} for d in docs],
         "cleaned": [{"id": d["id_str"], "text": d.get("cleaned_text")} for d in docs],
@@ -71,7 +66,6 @@ def _stages_from_docs(docs: list[dict]) -> dict:
 
 @api.get("/")
 def index():
-    # Serve halaman UI tunggal; rendering hasil di-handle main.js via fetch ke /api/process.
     return render_template("index.html")
 
 
@@ -107,7 +101,6 @@ def process():
     start_date = body.get("start_date") or None
     end_date = body.get("end_date") or None
 
-    # 1. Crawl mentah + simpan raw ke disk lokal (perbandingan dosen).
     try:
         raw_df = crawl_posts(
             query=query,
@@ -119,79 +112,86 @@ def process():
         )
     except ValueError as exc:
         return jsonify({"status": "error", "message": str(exc)}), 400
-    raw_path = save_raw_posts(raw_df, query)
 
-    # 2. Pipeline preprocessing.
+    raw_path = save_raw_posts(raw_df, query)
     spark = _spark_session()
     pre = run_pipeline(spark, raw_df)
     pre.cache()
-    rows = pre.collect()
-    n_posts = mongo.save_preprocessed(pre, query)
 
-    # 3. TF-IDF + persist (tfidf_docs + vocabulary).
-    tfidf_df = compute_tfidf(pre, "tokens_stemmed")
-    tfidf_df.cache()
-    mongo.save_tfidf(tfidf_df, query)
+    try:
+        n_posts = mongo.save_preprocessed(pre, query)
 
-    # 4. Analisis TF-IDF + persist (collection `analysis`).
-    vocabulary = list(tfidf_df.first().vocabulary)
-    top_terms = extract_top_n(tfidf_df, vocabulary, n=20)
-    bow_comparison = compare_bow_tfidf(tfidf_df, vocabulary)[:ANALYSIS_BOW_TOP_N]
-    similarity = compute_similarity(tfidf_df)[:ANALYSIS_SIMILARITY_TOP_K]
-    mongo.save_analysis(
-        query,
-        top_terms=top_terms,
-        bow_comparison=bow_comparison,
-        similarity=similarity,
-    )
-    tfidf_df.unpersist()
+        tfidf_df, vocabulary, idf_values = compute_tfidf(pre, "tokens_stemmed")
+        tfidf_df.cache()
+
+        w2v_rows = pre.select("tokens_stemmed").limit(WORD2VEC_MAX_DOCS).toLocalIterator()
+        sentences = [list(r.tokens_stemmed or []) for r in w2v_rows]
+
+        first_page = [r.asDict(recursive=True) for r in pre.take(STAGES_PAGE_SIZE)]
+
+    finally:
+        pre.unpersist()  # pre tidak dibutuhkan lagi mulai sini
+
+    stages = _stages_from_docs(first_page)
+
+    try:
+        mongo.save_tfidf(tfidf_df, query, vocabulary)
+
+        # vocabulary sudah ada dari return value compute_tfidf, tidak perlu collect()
+        top_terms = extract_top_n(tfidf_df, vocabulary, n=20)
+        bow_comparison = compare_bow_tfidf(tfidf_df, vocabulary)[:ANALYSIS_BOW_TOP_N]
+
+        if n_posts <= SIMILARITY_MAX_DOCS:
+            similarity = compute_similarity(tfidf_df)[:ANALYSIS_SIMILARITY_TOP_K]
+        else:
+            similarity = []
+            logger.info(
+                "skip compute_similarity: n_posts=%d > %d",
+                n_posts, SIMILARITY_MAX_DOCS,
+            )
+
+        mongo.save_analysis(
+            query,
+            top_terms=top_terms,
+            bow_comparison=bow_comparison,
+            similarity=similarity,
+        )
+    finally:
+        tfidf_df.unpersist()  # selalu dilepas walau ada exception
+
     wordcloud_data = [{"text": t["term"], "value": t["score"]} for t in top_terms]
 
-    # 5. Word2Vec: latih in-memory per request, cari kata mirip untuk top term.
-    sentences = [list(r.tokens_stemmed or []) for r in rows]
     similar_words = []
     if any(sentences):
         w2v_model = train_word2vec(sentences, save_path=None)
         for term in top_terms[:WORD2VEC_SEED_TERMS]:
             neighbours = get_similar_words(w2v_model, term["term"], topn=WORD2VEC_TOPN)
             if neighbours:
-                similar_words.append(
-                    {
-                        "query": term["term"],
-                        "similar": [[word, round(score, 6)] for word, score in neighbours],
-                    }
-                )
+                similar_words.append({
+                    "query": term["term"],
+                    "similar": [[word, round(score, 6)] for word, score in neighbours],
+                })
+    del sentences
 
-    first_page = [r.asDict(recursive=True) for r in rows[:STAGES_PAGE_SIZE]]
-    stages = _stages_from_docs(first_page)
-    pre.unpersist()
-
-    return jsonify(
-        {
-            "status": "success",
-            "query": query,
-            "total_post": n_posts,
-            "page": 1,
-            "page_size": STAGES_PAGE_SIZE,
-            "stages": stages,
-            "tfidf": {
-                "top_terms": top_terms,
-                "bow_comparison": bow_comparison,
-                "wordcloud_data": wordcloud_data,
-                "similarity": similarity,
-            },
-            "word2vec": {"similar_words": similar_words},
-            "persisted": {
-                "raw_file": str(raw_path),
-                "mongo_collections": [
-                    "posts",
-                    "tfidf_docs",
-                    "vocabulary",
-                    "analysis",
-                ],
-            },
-        }
-    )
+    return jsonify({
+        "status": "success",
+        "query": query,
+        "total_post": n_posts,
+        "page": 1,
+        "page_size": STAGES_PAGE_SIZE,
+        "stages": stages,
+        "tfidf": {
+            "top_terms": top_terms,
+            "bow_comparison": bow_comparison,
+            "wordcloud_data": wordcloud_data,
+            "similarity": similarity,
+        },
+        "word2vec": {"similar_words": similar_words},
+        "persisted": {
+            "raw_file": str(raw_path),
+            "mongo_collections": ["posts", "tfidf_docs", "vocabulary", "analysis"],
+        },
+    })
 
 
 @api.get("/api/posts")
@@ -221,6 +221,106 @@ def posts():
         }
     )
     return jsonify(result)
+
+@api.post("/api/upload")
+def upload_csv():
+    if "file" not in request.files:
+        return jsonify({"status": "error", "message": "file CSV tidak ditemukan"}), 400
+
+    file = request.files["file"]
+    if not file.filename.endswith(".csv"):
+        return jsonify({"status": "error", "message": "hanya file .csv yang diterima"}), 400
+
+    query = (request.form.get("query") or "").strip()
+    if not query:
+        return jsonify({"status": "error", "message": "field 'query' wajib"}), 400
+
+    try:
+        raw_df = pd.read_csv(io.BytesIO(file.read()), dtype=str, keep_default_na=False)
+    except Exception as exc:
+        return jsonify({"status": "error", "message": f"gagal membaca CSV: {exc}"}), 400
+
+    # normalisasi kolom supaya kompatibel dengan pipeline
+    if "full_text" in raw_df.columns and "text" not in raw_df.columns:
+        raw_df = raw_df.rename(columns={"full_text": "text"})
+
+    missing = [c for c in ["id_str", "text"] if c not in raw_df.columns]
+    if missing:
+        return jsonify({
+            "status": "error",
+            "message": f"kolom wajib tidak ada: {', '.join(missing)}"
+        }), 400
+
+    if "username" not in raw_df.columns:
+        raw_df["username"] = ""
+    if "created_at" not in raw_df.columns:
+        raw_df["created_at"] = ""
+
+    raw_df = raw_df[["id_str", "text", "created_at", "username"]].head(MAX_RESULTS_CAP)
+
+    # lanjutkan pipeline yang sama persis dengan /api/process
+    raw_path = save_raw_posts(raw_df, query)
+    spark = _spark_session()
+    pre = run_pipeline(spark, raw_df)
+    pre.cache()
+
+    try:
+        n_posts = mongo.save_preprocessed(pre, query)
+        tfidf_df, vocabulary, idf_values = compute_tfidf(pre, "tokens_stemmed")
+        tfidf_df.cache()
+
+        w2v_rows = pre.select("tokens_stemmed").limit(WORD2VEC_MAX_DOCS).toLocalIterator()
+        sentences = [list(r.tokens_stemmed or []) for r in w2v_rows]
+        first_page = [r.asDict(recursive=True) for r in pre.take(STAGES_PAGE_SIZE)]
+    finally:
+        pre.unpersist()
+
+    stages = _stages_from_docs(first_page)
+
+    try:
+        mongo.save_tfidf(tfidf_df, query, vocabulary)
+        top_terms = extract_top_n(tfidf_df, vocabulary, n=20)
+        bow_comparison = compare_bow_tfidf(tfidf_df, vocabulary)[:ANALYSIS_BOW_TOP_N]
+        if n_posts <= SIMILARITY_MAX_DOCS:
+            similarity = compute_similarity(tfidf_df)[:ANALYSIS_SIMILARITY_TOP_K]
+        else:
+            similarity = []
+        mongo.save_analysis(query, top_terms=top_terms, bow_comparison=bow_comparison, similarity=similarity)
+    finally:
+        tfidf_df.unpersist()
+
+    wordcloud_data = [{"text": t["term"], "value": t["score"]} for t in top_terms]
+    similar_words = []
+    if any(sentences):
+        w2v_model = train_word2vec(sentences, save_path=None)
+        for term in top_terms[:WORD2VEC_SEED_TERMS]:
+            neighbours = get_similar_words(w2v_model, term["term"], topn=WORD2VEC_TOPN)
+            if neighbours:
+                similar_words.append({
+                    "query": term["term"],
+                    "similar": [[word, round(score, 6)] for word, score in neighbours],
+                })
+    del sentences
+
+    return jsonify({
+        "status": "success",
+        "query": query,
+        "total_post": n_posts,
+        "page": 1,
+        "page_size": STAGES_PAGE_SIZE,
+        "stages": stages,
+        "tfidf": {
+            "top_terms": top_terms,
+            "bow_comparison": bow_comparison,
+            "wordcloud_data": wordcloud_data,
+            "similarity": similarity,
+        },
+        "word2vec": {"similar_words": similar_words},
+        "persisted": {
+            "raw_file": str(raw_path),
+            "mongo_collections": ["posts", "tfidf_docs", "vocabulary", "analysis"],
+        },
+    })
 
 
 def create_app() -> Flask:

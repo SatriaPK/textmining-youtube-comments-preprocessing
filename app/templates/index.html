@@ -38,6 +38,14 @@
   <main class="sheet">
     <!-- ┌──────────────── KONSOL INPUT ────────────────┐ -->
     <section class="console" aria-label="Input pencarian">
+      
+      <!-- Navigasi Alih Mode Konten -->
+      <div class="mode-toggle" style="display: flex; gap: 10px; margin-bottom: 20px; border-bottom: 2px solid var(--ink);">
+        <button type="button" class="tab is-active" id="mode-crawl" style="padding: 8px 16px; cursor: pointer;">Crawl YouTube</button>
+        <button type="button" class="tab" id="mode-upload" style="padding: 8px 16px; cursor: pointer;">Upload CSV</button>
+      </div>
+
+      <!-- FORM 1: JALUR CRAWL YOUTUBE -->
       <form id="search-form" class="console__form" autocomplete="off">
         <div class="field field--query">
           <label for="query">Topik / Kata Kunci / URL Video</label>
@@ -58,9 +66,37 @@
           <span class="run-btn__arrow">&rarr;</span>
         </button>
       </form>
+
+      <!-- FORM 2: JALUR UNGHAH CSV -->
+      <form id="upload-form" class="console__form" autocomplete="off" style="display: none;">
+        <div class="field field--query">
+          <label for="field">Label / Nama Query</label>
+          <input
+            id="upload-query"
+            name="query"
+            type="text"
+            placeholder="cth. arsip internal pemilu — label untuk dataset ini"
+          />
+        </div>
+        <div class="field field--file">
+          <label for="csv-file">Berkas CSV</label>
+          <input 
+            id="csv-file" 
+            name="file" 
+            type="file" 
+            accept=".csv" 
+            style="padding: 8px; border: 1px dashed var(--ink); background: var(--paper); width: 100%;" 
+          />
+        </div>
+        <button type="submit" class="run-btn" id="upload-btn">
+          <span class="run-btn__label">Bedah Korpus</span>
+          <span class="run-btn__arrow">&rarr;</span>
+        </button>
+      </form>
+
       <p class="console__hint">
-        Pipeline: crawl &rarr; clean &rarr; tokenize &rarr; stem &rarr; TF&ndash;IDF.
-        Bila scraping gagal, sistem fallback ke dataset sampel.
+        Pipeline: crawl / upload &rarr; clean &rarr; tokenize &rarr; stem &rarr; TF&ndash;IDF.
+        Wajib menyertakan kolom <code class="tok">id_str</code> dan <code class="tok">text</code> pada struktur data berkas CSV Anda.
       </p>
     </section>
 

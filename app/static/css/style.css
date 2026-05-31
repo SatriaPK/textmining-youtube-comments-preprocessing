@@ -122,7 +122,7 @@ body {
   gap: 16px;
   align-items: end;
 }
-.field { display: flex; flex-direction: column; gap: 6px; }
+.field {display: flex; flex-direction: column; gap: 6px; width: 100%; }
 .field label {
   font-size: 10.5px;
   letter-spacing: 0.18em;
