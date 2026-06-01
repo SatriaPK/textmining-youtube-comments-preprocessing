@@ -19,10 +19,12 @@
 [Text Cleaning]   →  cleaned_text column
          |
          v
-[Tokenisasi]      →  tokens_nltk, tokens_spacy columns (perbandingan)
+[Tokenisasi]      →  tokens_nltk, tokens_spacy, tokens_lemma columns (perbandingan)
          |
          v
 [Normalisasi & Stemming]  →  tokens_normalized, tokens_stemmed columns
+   Catatan: tokens_lemma = lemmatisasi SpaCy (id_core_news_sm) sebagai pembanding
+   untuk tokens_stemmed (Sastrawi rule-based stemmer).
          |
          v
 [PySpark Pipeline wraps semua tahap di atas]
@@ -115,8 +117,8 @@ Contoh      : "1234", "Halo dunia!", 2026-05-20, "user123"
 
 ### 2. Preprocessed DataFrame (output spark_pipeline.py)
 ```
-Kolom           : id_str, text, cleaned_text, tokens_nltk, tokens_spacy, tokens_stemmed
-Tipe            : str,    str,  str,          list[str],   list[str],    list[str]
+Kolom           : id_str, text, cleaned_text, tokens_nltk, tokens_spacy, tokens_lemma, tokens_stemmed
+Tipe            : str,    str,  str,          list[str],   list[str],    list[str],    list[str]
 ```
 
 ### 3. TF-IDF DataFrame (output tfidf.py → input tfidf_analysis.py)
@@ -147,6 +149,7 @@ Format          : dict dengan dua kunci:
     "cleaned":   [{"id": "...", "text": "teks bersih"}, ...],
     "tokens_nltk":  [{"id": "...", "tokens": ["kata1", ...]}, ...],
     "tokens_spacy": [{"id": "...", "tokens": ["kata1", ...]}, ...],
+    "tokens_lemma": [{"id": "...", "tokens": ["kata1", ...]}, ...],
     "stemmed":   [{"id": "...", "tokens": ["kata1", ...]}, ...]
   },
   "tfidf": {

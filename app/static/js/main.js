@@ -1,4 +1,4 @@
-/* Corpus Dissection — UI controller.
+/* Corpus Dissection / UI controller.
    Fetch POST /api/process & /api/upload -> render stages, NLTK/SpaCy diff, TF-IDF cloud+chart+BoW. */
 
 "use strict";
@@ -107,7 +107,7 @@ async function handlePipelineSubmit(e, mode) {
     payload.append("file", fileInput.files[0]);
   }
 
-  $("#loading-text").textContent = `Menjalankan PySpark pipeline untuk "${infoQuery}"…`;
+  $("#loading-text").textContent = `Menjalankan PySpark pipeline untuk "${infoQuery}" ...`;
 
   try {
     const res = await fetch(targetUrl, {
@@ -136,7 +136,7 @@ function setBusy(b) {
   btnCrawl.disabled = b;
   btnUpload.disabled = b;
   
-  const currentLabel = b ? "Memproses…" : "Bedah Korpus";
+  const currentLabel = b ? "Memproses..." : "Bedah Korpus";
   btnCrawl.querySelector(".run-btn__label").textContent = currentLabel;
   btnUpload.querySelector(".run-btn__label").textContent = currentLabel;
 }
@@ -151,11 +151,12 @@ function fail(msg) {
 /* ---------------- render ---------------- */
 function render(d) {
   $("#sum-total").textContent = (d.total_post ?? 0).toLocaleString("id-ID");
-  $("#sum-query").textContent = d.query || "—";
+  $("#sum-query").textContent = d.query || "-";
   const cols = d.persisted?.mongo_collections || [];
-  $("#sum-collections").textContent = cols.length ? cols.join(", ") : "—";
-  $("#sum-rawfile").textContent = d.persisted?.raw_file || "—";
+  $("#sum-collections").textContent = cols.length ? cols.join(", ") : "-";
+  $("#sum-rawfile").textContent = d.persisted?.raw_file || "-";
 
+  renderDownloadBar(d.query);
   renderStage("raw");
   setActiveTab("raw");
   renderCompare();
@@ -167,6 +168,16 @@ function render(d) {
 
   show("#results");
   $("#results").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function renderDownloadBar(query) {
+  const bar = $("#download-bar");
+  if (!query) { bar.hidden = true; return; }
+  const q = encodeURIComponent(query);
+  $("#dl-csv").href = `/api/download?query=${q}&format=csv`;
+  $("#dl-parquet").href = `/api/download?query=${q}&format=parquet`;
+  $("#dl-json").href = `/api/download?query=${q}&format=json`;
+  bar.hidden = false;
 }
 
 /* ---------- 01 stages ---------- */
@@ -186,7 +197,7 @@ function renderStage(stage) {
   const view = $("#stage-view");
   view.innerHTML = "";
   const rows = (DATA?.stages?.[stage] || []).slice(0, MAX_DOCS);
-  const isTokens = stage === "tokens_nltk" || stage === "tokens_spacy" || stage === "stemmed";
+  const isTokens = stage === "tokens_nltk" || stage === "tokens_spacy" || stage === "tokens_lemma" || stage === "stemmed";
 
   rows.forEach((r) => {
     const doc = el("div", "doc");
@@ -194,7 +205,7 @@ function renderStage(stage) {
     const body = el("div", "doc__body");
     if (isTokens) {
       const toks = r.tokens || [];
-      if (!toks.length) body.appendChild(el("span", "doc__empty", "(kosong setelah stemming/stopword)"));
+      if (!toks.length) body.appendChild(el("span", "doc__empty", "(kosong setelah stemming / stopword)"));
       else toks.forEach((t) => body.appendChild(el("span", stage === "stemmed" ? "tok tok--stem" : "tok", t)));
     } else {
       const txt = (r.text || "").trim();
@@ -237,7 +248,7 @@ function renderCompare() {
   });
 
   $("#compare-foot").textContent =
-    `${ids.length} komentar dibandingkan · token bertanda = unik pada satu tokenizer.`;
+    `${ids.length} komentar dibandingkan / token bertanda = unik pada satu tokenizer.`;
 }
 function tokCol(tokens, otherSet, colCls, onlyCls) {
   const col = el("div", colCls);
@@ -265,7 +276,7 @@ function renderCloud() {
     span.style.fontSize = size.toFixed(1) + "px";
     span.style.color = t > 0.66 ? "var(--red)" : t > 0.33 ? "var(--ink)" : "var(--ink-faint)";
     span.style.opacity = (0.55 + t * 0.45).toFixed(2);
-    span.title = `${textOf(d)} · ${w.toFixed(4)}`;
+    span.title = `${textOf(d)} | ${w.toFixed(4)}`;
     box.appendChild(span);
   });
 }
@@ -353,7 +364,7 @@ function renderWord2Vec() {
     (g.similar || []).forEach((pair) => {
       const word = Array.isArray(pair) ? pair[0] : pair.word;
       const sc = Array.isArray(pair) ? pair[1] : pair.score;
-      grp.appendChild(el("span", "w2v-chip", `${word} · ${Number(sc).toFixed(2)}`));
+      grp.appendChild(el("span", "w2v-chip", `${word} | ${Number(sc).toFixed(2)}`));
     });
     view.appendChild(grp);
   });
@@ -366,6 +377,6 @@ function indexById(arr) {
   (arr || []).forEach((r) => { m[r.id] = r.tokens || []; });
   return m;
 }
-function shortId(id) { id = String(id); return id.length > 8 ? id.slice(0, 6) + "…" : id; }
+function shortId(id) { id = String(id); return id.length > 8 ? id.slice(0, 6) + ".." : id; }
 function textOf(d) { return d.text ?? d.term ?? ""; }
 function weightOf(d) { return Number(d.weight ?? d.value ?? d.score ?? 0); }

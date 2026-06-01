@@ -13,7 +13,7 @@ from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql.types import ArrayType, StringType, StructField, StructType
 
 from app.pipeline.cleaning import clean_post, normalize_slang
-from app.pipeline.tokenizer import tokenize_nltk, tokenize_spacy
+from app.pipeline.tokenizer import tokenize_nltk, tokenize_spacy, lemmatize_spacy
 from app.pipeline.stemmer import stem_tokens
 
 logger = logging.getLogger(__name__)
@@ -24,6 +24,7 @@ PREPROCESSED_COLUMNS = [
     "cleaned_text",
     "tokens_nltk",
     "tokens_spacy",
+    "tokens_lemma",
     "tokens_stemmed",
 ]
 
@@ -57,6 +58,12 @@ def register_udfs(spark: SparkSession) -> None:
     )
 
     spark.udf.register(
+        "lemmatize_spacy_udf",
+        lemmatize_spacy,
+        ArrayType(StringType())
+    )
+
+    spark.udf.register(
         "stem_tokens_udf",
         stem_tokens,
         ArrayType(StringType())
@@ -77,13 +84,14 @@ def build_pipeline(spark: SparkSession) -> Pipeline:
             statement=(
                 "SELECT id_str, text, cleaned_text, "
                 "tokenize_nltk_udf(cleaned_text) AS tokens_nltk, "
-                "tokenize_spacy_udf(cleaned_text) AS tokens_spacy "
+                "tokenize_spacy_udf(cleaned_text) AS tokens_spacy, "
+                "lemmatize_spacy_udf(cleaned_text) AS tokens_lemma "
                 "FROM __THIS__"
             )
         ),
         SQLTransformer(
             statement=(
-                "SELECT id_str, text, cleaned_text, tokens_nltk, tokens_spacy, "
+                "SELECT id_str, text, cleaned_text, tokens_nltk, tokens_spacy, tokens_lemma, "
                 "stem_tokens_udf(tokens_nltk) AS tokens_stemmed "
                 "FROM __THIS__"
             )

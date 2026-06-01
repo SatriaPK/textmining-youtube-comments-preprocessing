@@ -14,19 +14,19 @@ except LookupError as exc:
     ) from exc
 
 _SPACY_DISABLE = [
-    "tok2vec",
     "parser",
     "ner",
-    "tagger",
-    "lemmatizer",
-    "trainable_lemmatizer",
     "attribute_ruler",
-    "morphologizer",
 ]
 try:
     nlp = spacy.load("id_core_news_sm", disable=_SPACY_DISABLE)
 except OSError:
     nlp = spacy.blank("id")
+    try:
+        nlp.add_pipe("lemmatizer", config={"mode": "lookup"})
+        nlp.initialize()
+    except Exception:
+        pass
 
 
 def _clean_tokens(tokens):
@@ -65,6 +65,25 @@ def tokenize_spacy_batch(texts: list[str]) -> list[list[str]]:
     docs = nlp.pipe((t or "" for t in texts), batch_size=64)
     return [
         remove_stopwords(_clean_tokens([tok.text for tok in doc]))
+        for doc in docs
+    ]
+
+
+def _lemma_of(tok) -> str:
+    lemma = tok.lemma_.strip() if tok.lemma_ else ""
+    return lemma if lemma else tok.text
+
+
+def lemmatize_spacy(text: str) -> list[str]:
+    doc = nlp(text)
+    lemmas = [_lemma_of(tok) for tok in doc]
+    return remove_stopwords(_clean_tokens(lemmas))
+
+
+def lemmatize_spacy_batch(texts: list[str]) -> list[list[str]]:
+    docs = nlp.pipe((t or "" for t in texts), batch_size=64)
+    return [
+        remove_stopwords(_clean_tokens([_lemma_of(tok) for tok in doc]))
         for doc in docs
     ]
 

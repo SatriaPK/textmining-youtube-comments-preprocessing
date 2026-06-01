@@ -7,7 +7,7 @@ from __future__ import annotations
 import logging
 from typing import Optional
 
-from flask import Blueprint, Flask, jsonify, render_template, request
+from flask import Blueprint, Flask, jsonify, render_template, request, send_file
 from pyspark.sql import SparkSession
 
 from app.db import mongo
@@ -21,8 +21,8 @@ from app.features.word2vec import get_similar_words, train_word2vec
 from app.pipeline.crawling import crawl_posts, save_raw_posts
 from app.pipeline.spark_pipeline import get_or_create_spark, run_pipeline
 import io
+import re
 import pandas as pd
-from flask import Blueprint, Flask, jsonify, render_template, request
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +57,9 @@ def _stages_from_docs(docs: list[dict]) -> dict:
         ],
         "tokens_spacy": [
             {"id": d["id_str"], "tokens": list(d.get("tokens_spacy") or [])} for d in docs
+        ],
+        "tokens_lemma": [
+            {"id": d["id_str"], "tokens": list(d.get("tokens_lemma") or [])} for d in docs
         ],
         "stemmed": [
             {"id": d["id_str"], "tokens": list(d.get("tokens_stemmed") or [])} for d in docs
@@ -221,6 +224,66 @@ def posts():
         }
     )
     return jsonify(result)
+
+
+DOWNLOAD_MAX_ROWS = 50_000
+_SAFE_NAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
+
+
+def _safe_filename(query: str, ext: str) -> str:
+    base = _SAFE_NAME_RE.sub("_", query).strip("_") or "corpus"
+    return f"{base}_preprocessed.{ext}"
+
+
+@api.get("/api/download")
+def download_corpus():
+    query = (request.args.get("query") or "").strip()
+    fmt = (request.args.get("format") or "csv").lower()
+    if not query:
+        return jsonify({"status": "error", "message": "param 'query' wajib"}), 400
+    if fmt not in {"csv", "json", "parquet"}:
+        return jsonify(
+            {"status": "error", "message": "format harus csv | json | parquet"}
+        ), 400
+
+    result = mongo.get_posts(query, page=1, page_size=DOWNLOAD_MAX_ROWS)
+    docs = result.get("posts") or []
+    if not docs:
+        return jsonify(
+            {"status": "error", "message": f"tidak ada data untuk query '{query}'"}
+        ), 404
+
+    df = pd.DataFrame(docs)
+    for col in ("tokens_nltk", "tokens_spacy", "tokens_lemma", "tokens_stemmed"):
+        if col in df.columns:
+            df[col] = df[col].apply(lambda v: list(v) if v is not None else [])
+
+    buf = io.BytesIO()
+    if fmt == "parquet":
+        df.to_parquet(buf, index=False, engine="pyarrow", compression="snappy")
+        mime, ext = "application/octet-stream", "parquet"
+    elif fmt == "json":
+        for col in ("tokens_nltk", "tokens_spacy", "tokens_lemma", "tokens_stemmed"):
+            if col in df.columns:
+                df[col] = df[col].apply(list)
+        buf.write(df.to_json(orient="records", force_ascii=False).encode("utf-8"))
+        mime, ext = "application/json", "json"
+    else:
+        export = df.copy()
+        for col in ("tokens_nltk", "tokens_spacy", "tokens_lemma", "tokens_stemmed"):
+            if col in export.columns:
+                export[col] = export[col].apply(lambda toks: " ".join(toks))
+        export.to_csv(buf, index=False)
+        mime, ext = "text/csv; charset=utf-8", "csv"
+
+    buf.seek(0)
+    return send_file(
+        buf,
+        mimetype=mime,
+        as_attachment=True,
+        download_name=_safe_filename(query, ext),
+    )
+
 
 @api.post("/api/upload")
 def upload_csv():

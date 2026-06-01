@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Corpus Dissection — Text Mining Komentar YouTube</title>
+  <title>Corpus Dissection / Text Mining Komentar YouTube</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
-    href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;0,9..144,900;1,9..144,500;1,9..144,900&family=JetBrains+Mono:ital,wght@0,400;0,500;0,700;1,400&display=swap"
+    href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&display=swap"
     rel="stylesheet"
   />
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
@@ -18,7 +18,7 @@
   <header class="masthead">
     <div class="masthead__edition">
       <span>EDISI BIG DATA</span>
-      <span class="masthead__dot">&bull;</span>
+      <span class="masthead__dot">/</span>
       <span>ANALISIS TEKS BAHASA INDONESIA</span>
       <span class="masthead__date" id="edition-date"></span>
     </div>
@@ -27,25 +27,22 @@
       Corpus<em>Dissection</em>
     </h1>
     <p class="masthead__lede">
-      Membedah komentar YouTube tahap demi tahap &mdash; dari teks mentah,
-      pembersihan, tokenisasi <span class="ink-red">NLTK</span> vs
-      <span class="ink-blue">SpaCy</span>, stemming, hingga bobot
-      <span class="sc">TF&ndash;IDF</span>.
+      Bedah komentar YouTube tahap demi tahap: dari teks mentah, pembersihan,
+      tokenisasi <span class="ink-red">NLTK</span> versus
+      <span class="ink-blue">SpaCy</span>, lemmatization, stemming, hingga
+      bobot TF/IDF.
     </p>
     <div class="masthead__rule masthead__rule--thin"></div>
   </header>
 
   <main class="sheet">
-    <!-- ┌──────────────── KONSOL INPUT ────────────────┐ -->
+
     <section class="console" aria-label="Input pencarian">
-      
-      <!-- Navigasi Alih Mode Konten -->
-      <div class="mode-toggle" style="display: flex; gap: 10px; margin-bottom: 20px; border-bottom: 2px solid var(--ink);">
-        <button type="button" class="tab is-active" id="mode-crawl" style="padding: 8px 16px; cursor: pointer;">Crawl YouTube</button>
-        <button type="button" class="tab" id="mode-upload" style="padding: 8px 16px; cursor: pointer;">Upload CSV</button>
+      <div class="mode-toggle">
+        <button type="button" class="tab is-active" id="mode-crawl">Crawl YouTube</button>
+        <button type="button" class="tab" id="mode-upload">Upload CSV</button>
       </div>
 
-      <!-- FORM 1: JALUR CRAWL YOUTUBE -->
       <form id="search-form" class="console__form" autocomplete="off">
         <div class="field field--query">
           <label for="query">Topik / Kata Kunci / URL Video</label>
@@ -53,7 +50,7 @@
             id="query"
             name="query"
             type="text"
-            placeholder="cth. pemilu 2024  &middot;  atau  https://youtu.be/..."
+            placeholder="cth. pemilu 2024  /  https://youtu.be/..."
             required
           />
         </div>
@@ -67,26 +64,19 @@
         </button>
       </form>
 
-      <!-- FORM 2: JALUR UNGHAH CSV -->
       <form id="upload-form" class="console__form" autocomplete="off" style="display: none;">
         <div class="field field--query">
-          <label for="field">Label / Nama Query</label>
+          <label for="upload-query">Label / Nama Query</label>
           <input
             id="upload-query"
             name="query"
             type="text"
-            placeholder="cth. arsip internal pemilu — label untuk dataset ini"
+            placeholder="cth. arsip pemilu : label dataset ini"
           />
         </div>
         <div class="field field--file">
           <label for="csv-file">Berkas CSV</label>
-          <input 
-            id="csv-file" 
-            name="file" 
-            type="file" 
-            accept=".csv" 
-            style="padding: 8px; border: 1px dashed var(--ink); background: var(--paper); width: 100%;" 
-          />
+          <input id="csv-file" name="file" type="file" accept=".csv" />
         </div>
         <button type="submit" class="run-btn" id="upload-btn">
           <span class="run-btn__label">Bedah Korpus</span>
@@ -95,25 +85,22 @@
       </form>
 
       <p class="console__hint">
-        Pipeline: crawl / upload &rarr; clean &rarr; tokenize &rarr; stem &rarr; TF&ndash;IDF.
-        Wajib menyertakan kolom <code class="tok">id_str</code> dan <code class="tok">text</code> pada struktur data berkas CSV Anda.
+        Pipeline: crawl atau upload &rarr; clean &rarr; slang norm &rarr; tokenize &rarr; lemmatize / stem &rarr; TF/IDF.
+        Berkas CSV wajib menyertakan kolom <code class="tok">id_str</code> dan <code class="tok">text</code>.
       </p>
     </section>
 
-    <!-- status -->
     <section id="loading" class="status" hidden>
       <div class="status__bar"><span></span></div>
-      <p class="status__text" id="loading-text">Menjalankan PySpark pipeline&hellip;</p>
+      <p class="status__text" id="loading-text">Menjalankan PySpark pipeline...</p>
     </section>
 
     <section id="error" class="status status--error" hidden>
       <p class="status__text" id="error-text"></p>
     </section>
 
-    <!-- ┌──────────────── HASIL ────────────────┐ -->
     <section id="results" hidden>
 
-      <!-- ringkasan -->
       <div class="summary">
         <div class="summary__figure">
           <span class="summary__num" id="sum-total">0</span>
@@ -121,18 +108,32 @@
         </div>
         <div class="summary__meta">
           <div class="summary__row">
-            <span class="k">Query</span><span class="v" id="sum-query">&mdash;</span>
+            <span class="k">Query</span><span class="v" id="sum-query">-</span>
           </div>
           <div class="summary__row">
-            <span class="k">Tersimpan</span><span class="v" id="sum-collections">&mdash;</span>
+            <span class="k">Tersimpan</span><span class="v" id="sum-collections">-</span>
           </div>
           <div class="summary__row">
-            <span class="k">Raw file</span><span class="v mono-sm" id="sum-rawfile">&mdash;</span>
+            <span class="k">Raw file</span><span class="v mono-sm" id="sum-rawfile">-</span>
           </div>
         </div>
       </div>
 
-      <!-- 01 tahapan -->
+      <div class="download-bar" id="download-bar" hidden>
+        <span class="download-bar__label">Unduh Korpus Preprocessed</span>
+        <span class="download-bar__group">
+          <a class="dl-btn" id="dl-csv" href="#" download>
+            CSV <span class="dl-btn__ext">.csv</span>
+          </a>
+          <a class="dl-btn" id="dl-parquet" href="#" download>
+            Parquet <span class="dl-btn__ext">.parquet</span>
+          </a>
+          <a class="dl-btn" id="dl-json" href="#" download>
+            JSON <span class="dl-btn__ext">.json</span>
+          </a>
+        </span>
+      </div>
+
       <section class="panel">
         <h2 class="panel__title"><span class="panel__no">01</span> Tahapan Preprocessing</h2>
         <p class="panel__sub">Pilih tahap untuk memeriksa transformasi teks per komentar.</p>
@@ -141,17 +142,17 @@
           <button class="tab" data-stage="cleaned">Cleaned</button>
           <button class="tab" data-stage="tokens_nltk">NLTK</button>
           <button class="tab" data-stage="tokens_spacy">SpaCy</button>
+          <button class="tab" data-stage="tokens_lemma">Lemma</button>
           <button class="tab" data-stage="stemmed">Stemmed</button>
         </div>
         <div id="stage-view" class="stage-view"></div>
         <p class="panel__foot" id="stage-foot"></p>
       </section>
 
-      <!-- 02 NLTK vs SpaCy -->
       <section class="panel">
         <h2 class="panel__title"><span class="panel__no">02</span> NLTK <em>versus</em> SpaCy</h2>
         <p class="panel__sub">
-          Token unik di satu tokenizer ditandai &mdash;
+          Token unik di salah satu tokenizer ditandai:
           <span class="legend legend--red">hanya NLTK</span>
           <span class="legend legend--blue">hanya SpaCy</span>
           token bersama tampil polos.
@@ -160,25 +161,24 @@
         <p class="panel__foot" id="compare-foot"></p>
       </section>
 
-      <!-- 03 TF-IDF -->
       <section class="panel">
-        <h2 class="panel__title"><span class="panel__no">03</span> Bobot <span class="sc">TF&ndash;IDF</span></h2>
+        <h2 class="panel__title"><span class="panel__no">03</span> Bobot TF / IDF</h2>
         <p class="panel__sub">Term paling berpengaruh di seluruh korpus.</p>
 
-        <div class="cloud" id="wordcloud" aria-label="Word cloud term TF-IDF"></div>
+        <div class="cloud" id="wordcloud" aria-label="Word cloud term TF/IDF"></div>
 
         <div class="tfidf-grid">
           <figure class="chart-wrap">
-            <figcaption>Top Term &mdash; skor TF&ndash;IDF</figcaption>
+            <figcaption>Top Term : skor TF / IDF</figcaption>
             <canvas id="tfidf-chart"></canvas>
           </figure>
 
           <div class="bow-wrap">
-            <h3 class="bow-title">TF&ndash;IDF vs Bag-of-Words</h3>
+            <h3 class="bow-title">TF/IDF versus Bag-of-Words</h3>
             <div class="bow-scroll">
               <table class="bow-table">
                 <thead>
-                  <tr><th>Term</th><th class="num">TF&ndash;IDF</th><th class="num">BoW</th></tr>
+                  <tr><th>Term</th><th class="num">TF/IDF</th><th class="num">BoW</th></tr>
                 </thead>
                 <tbody id="bow-body"></tbody>
               </table>
@@ -187,7 +187,6 @@
         </div>
       </section>
 
-      <!-- 04 kemiripan (opsional) -->
       <section class="panel" id="sim-panel" hidden>
         <h2 class="panel__title"><span class="panel__no">04</span> Kemiripan Antar Komentar</h2>
         <p class="panel__sub">Pasangan komentar dengan cosine similarity tertinggi.</p>
@@ -199,9 +198,8 @@
         </div>
       </section>
 
-      <!-- 05 word2vec (opsional) -->
       <section class="panel" id="w2v-panel" hidden>
-        <h2 class="panel__title"><span class="panel__no">05</span> Kata Serupa <span class="sc">Word2Vec</span></h2>
+        <h2 class="panel__title"><span class="panel__no">05</span> Kata Serupa Word2Vec</h2>
         <div id="w2v-view" class="w2v"></div>
       </section>
 
@@ -211,7 +209,7 @@
   <footer class="colophon">
     <div class="masthead__rule masthead__rule--thin"></div>
     <p>
-      Proyek UAS Big Data &mdash; Text Mining &middot; PySpark + Flask &middot;
+      Proyek UAS Big Data / Text Mining / PySpark + Flask /
       Komentar YouTube Bahasa Indonesia.
     </p>
   </footer>
