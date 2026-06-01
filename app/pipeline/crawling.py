@@ -216,6 +216,10 @@ def _resolve_video_ids(query: str, n: int) -> list[str]:
         "no_warnings": True,
         "extract_flat": True,
         "skip_download": True,
+        # Paksa search dari region US + English untuk mengurangi geo-bias YouTube
+        # yang otherwise rangking video ID-relevan walau keyword English.
+        "geo_bypass_country": "US",
+        "extractor_args": {"youtube": {"lang": ["en"]}},
     }
     with YoutubeDL(opts) as ydl:
         info = ydl.extract_info(f"ytsearch{n}:{query}", download=False)

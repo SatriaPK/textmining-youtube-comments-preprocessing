@@ -117,8 +117,12 @@ Contoh      : "1234", "Halo dunia!", 2026-05-20, "user123"
 
 ### 2. Preprocessed DataFrame (output spark_pipeline.py)
 ```
-Kolom           : id_str, text, cleaned_text, tokens_nltk, tokens_spacy, tokens_lemma, tokens_stemmed
-Tipe            : str,    str,  str,          list[str],   list[str],    list[str],    list[str]
+Kolom           : id_str, text, cleaned_text, lang, tokens_nltk, tokens_spacy, tokens_lemma, tokens_stemmed, tokens_bigram
+Tipe            : str,    str,  str,          str,  list[str],   list[str],    list[str],    list[str],      list[str]
+
+lang            : id|en|unknown via fasttext lid.176.ftz (threshold EN 0.6, short→unknown)
+tokens_stemmed  : routed per lang. id→Sastrawi, en→PorterStemmer, unknown→skip
+tokens_bigram   : NGram(n=2) atas tokens_stemmed. Tiap elemen = "kata1 kata2" string
 ```
 
 ### 3. TF-IDF DataFrame (output tfidf.py → input tfidf_analysis.py)

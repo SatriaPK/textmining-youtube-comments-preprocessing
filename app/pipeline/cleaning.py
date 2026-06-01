@@ -19,9 +19,12 @@ except ImportError:
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_SLANG_PATH = (
-    Path(__file__).resolve().parents[2] / "data" / "lexicon" / "slang_dict.json"
-)
+_LEX = Path(__file__).resolve().parents[2] / "data" / "lexicon"
+SLANG_PATHS = {
+    "id": _LEX / "slang_dict_id.json",
+    "en": _LEX / "slang_dict_en.json",
+}
+DEFAULT_SLANG_PATH = SLANG_PATHS["id"]  # backward compat
 
 _URL_RE = re.compile(r"https?://\S+|www\.\S+", flags=re.IGNORECASE)
 _MENTION_RE = re.compile(r"@\w+")
@@ -48,11 +51,22 @@ def clean_post(text: Optional[str]) -> str:
     return s
 
 
-def normalize_slang(text: Optional[str], slang_dict: Optional[dict] = None) -> str:
+def normalize_slang(
+    text: Optional[str],
+    slang_dict: Optional[dict] = None,
+    lang: str = "id",
+) -> str:
+    """Replace slang per-token. Routing per bahasa (id|en).
+
+    'unknown' lang -> skip normalisasi (kembalikan teks apa adanya).
+    """
     if not text or not isinstance(text, str):
         return ""
 
-    mapping = slang_dict if slang_dict is not None else load_slang_dict()
+    if lang == "unknown":
+        return text
+
+    mapping = slang_dict if slang_dict is not None else load_slang_dict(lang=lang)
     if not mapping:
         return text
 
@@ -63,9 +77,16 @@ def normalize_slang(text: Optional[str], slang_dict: Optional[dict] = None) -> s
     return _TOKEN_RE.sub(_replace, text)
 
 
-@lru_cache(maxsize=1)
-def load_slang_dict(path: Optional[str | Path] = None) -> dict:
-    p = Path(path) if path else DEFAULT_SLANG_PATH
+@lru_cache(maxsize=4)
+def load_slang_dict(
+    path: Optional[str | Path] = None,
+    *,
+    lang: str = "id",
+) -> dict:
+    if path is not None:
+        p = Path(path)
+    else:
+        p = SLANG_PATHS.get(lang, DEFAULT_SLANG_PATH)
     if not p.exists():
         logger.warning("Slang dict tidak ditemukan: %s", p)
         return {}

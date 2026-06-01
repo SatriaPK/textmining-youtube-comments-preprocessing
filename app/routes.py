@@ -48,10 +48,39 @@ def _spark_session() -> SparkSession:
     return _spark
 
 
+def _analyze_bigram(pre, query: str) -> dict:
+    """Run TF-IDF analysis untuk tokens_bigram, simpan ke Mongo, return ringkasan."""
+    # Project hanya kolom yang dibutuhkan supaya compute_tfidf bebas rename
+    # tokens_bigram -> tokens_stemmed tanpa collision dengan kolom existing.
+    bi_input = pre.select("id_str", "tokens_bigram")
+    tfidf_bi_df, vocab_bi, _ = compute_tfidf(bi_input, "tokens_bigram")
+    tfidf_bi_df.cache()
+    try:
+        mongo.save_tfidf(
+            tfidf_bi_df,
+            query,
+            vocab_bi,
+            collection="tfidf_bigram_docs",
+            vocab_collection="vocabulary_bigram",
+        )
+        top_phrases = extract_top_n(tfidf_bi_df, vocab_bi, n=20)
+        bow_bigram = compare_bow_tfidf(tfidf_bi_df, vocab_bi)[:ANALYSIS_BOW_TOP_N]
+    finally:
+        tfidf_bi_df.unpersist()
+
+    wordcloud_bi = [{"text": t["term"], "value": t["score"]} for t in top_phrases]
+    return {
+        "top_terms": top_phrases,
+        "bow_comparison": bow_bigram,
+        "wordcloud_data": wordcloud_bi,
+    }
+
+
 def _stages_from_docs(docs: list[dict]) -> dict:
     return {
         "raw": [{"id": d["id_str"], "text": d.get("text")} for d in docs],
         "cleaned": [{"id": d["id_str"], "text": d.get("cleaned_text")} for d in docs],
+        "lang": [{"id": d["id_str"], "lang": d.get("lang") or "id"} for d in docs],
         "tokens_nltk": [
             {"id": d["id_str"], "tokens": list(d.get("tokens_nltk") or [])} for d in docs
         ],
@@ -63,6 +92,9 @@ def _stages_from_docs(docs: list[dict]) -> dict:
         ],
         "stemmed": [
             {"id": d["id_str"], "tokens": list(d.get("tokens_stemmed") or [])} for d in docs
+        ],
+        "tokens_bigram": [
+            {"id": d["id_str"], "tokens": list(d.get("tokens_bigram") or [])} for d in docs
         ],
     }
 
@@ -127,20 +159,21 @@ def process():
         tfidf_df, vocabulary, idf_values = compute_tfidf(pre, "tokens_stemmed")
         tfidf_df.cache()
 
+        bigram_analysis = _analyze_bigram(pre, query)
+
         w2v_rows = pre.select("tokens_stemmed").limit(WORD2VEC_MAX_DOCS).toLocalIterator()
         sentences = [list(r.tokens_stemmed or []) for r in w2v_rows]
 
         first_page = [r.asDict(recursive=True) for r in pre.take(STAGES_PAGE_SIZE)]
 
     finally:
-        pre.unpersist()  # pre tidak dibutuhkan lagi mulai sini
+        pre.unpersist()
 
     stages = _stages_from_docs(first_page)
 
     try:
         mongo.save_tfidf(tfidf_df, query, vocabulary)
 
-        # vocabulary sudah ada dari return value compute_tfidf, tidak perlu collect()
         top_terms = extract_top_n(tfidf_df, vocabulary, n=20)
         bow_comparison = compare_bow_tfidf(tfidf_df, vocabulary)[:ANALYSIS_BOW_TOP_N]
 
@@ -160,7 +193,7 @@ def process():
             similarity=similarity,
         )
     finally:
-        tfidf_df.unpersist()  # selalu dilepas walau ada exception
+        tfidf_df.unpersist()
 
     wordcloud_data = [{"text": t["term"], "value": t["score"]} for t in top_terms]
 
@@ -189,10 +222,14 @@ def process():
             "wordcloud_data": wordcloud_data,
             "similarity": similarity,
         },
+        "tfidf_bigram": bigram_analysis,
         "word2vec": {"similar_words": similar_words},
         "persisted": {
             "raw_file": str(raw_path),
-            "mongo_collections": ["posts", "tfidf_docs", "vocabulary", "analysis"],
+            "mongo_collections": [
+                "posts", "tfidf_docs", "vocabulary",
+                "tfidf_bigram_docs", "vocabulary_bigram", "analysis",
+            ],
         },
     })
 
@@ -332,6 +369,8 @@ def upload_csv():
         tfidf_df, vocabulary, idf_values = compute_tfidf(pre, "tokens_stemmed")
         tfidf_df.cache()
 
+        bigram_analysis = _analyze_bigram(pre, query)
+
         w2v_rows = pre.select("tokens_stemmed").limit(WORD2VEC_MAX_DOCS).toLocalIterator()
         sentences = [list(r.tokens_stemmed or []) for r in w2v_rows]
         first_page = [r.asDict(recursive=True) for r in pre.take(STAGES_PAGE_SIZE)]
@@ -378,10 +417,14 @@ def upload_csv():
             "wordcloud_data": wordcloud_data,
             "similarity": similarity,
         },
+        "tfidf_bigram": bigram_analysis,
         "word2vec": {"similar_words": similar_words},
         "persisted": {
             "raw_file": str(raw_path),
-            "mongo_collections": ["posts", "tfidf_docs", "vocabulary", "analysis"],
+            "mongo_collections": [
+                "posts", "tfidf_docs", "vocabulary",
+                "tfidf_bigram_docs", "vocabulary_bigram", "analysis",
+            ],
         },
     })
 

@@ -11,9 +11,10 @@ const el = (tag, cls, txt) => {
   return n;
 };
 
-let DATA = null;       
-let chart = null;      
-const MAX_DOCS = 40;   
+let DATA = null;
+let chart = null;
+let bigramChart = null;
+const MAX_DOCS = 40;
 
 document.addEventListener("DOMContentLoaded", () => {
   $("#edition-date").textContent = new Date().toLocaleDateString("id-ID", {
@@ -163,6 +164,7 @@ function render(d) {
   renderCloud();
   renderChart();
   renderBow();
+  renderBigram();
   renderSimilarity();
   renderWord2Vec();
 
@@ -197,11 +199,19 @@ function renderStage(stage) {
   const view = $("#stage-view");
   view.innerHTML = "";
   const rows = (DATA?.stages?.[stage] || []).slice(0, MAX_DOCS);
-  const isTokens = stage === "tokens_nltk" || stage === "tokens_spacy" || stage === "tokens_lemma" || stage === "stemmed";
+  const isTokens = stage === "tokens_nltk" || stage === "tokens_spacy" || stage === "tokens_lemma" || stage === "stemmed" || stage === "tokens_bigram";
 
+  const langById = indexLangById(DATA?.stages?.lang);
   rows.forEach((r) => {
     const doc = el("div", "doc");
-    doc.appendChild(el("div", "doc__id", "#" + shortId(r.id)));
+    const idCell = el("div", "doc__id", "#" + shortId(r.id));
+    const lg = langById[r.id];
+    if (lg) {
+      const badge = el("span", "lang-badge lang-" + lg, lg.toUpperCase());
+      idCell.appendChild(document.createElement("br"));
+      idCell.appendChild(badge);
+    }
+    doc.appendChild(idCell);
     const body = el("div", "doc__body");
     if (isTokens) {
       const toks = r.tokens || [];
@@ -336,6 +346,84 @@ function renderBow() {
   });
 }
 
+/* ---------- 3B bigram TF-IDF ---------- */
+function renderBigram() {
+  const panel = $("#bigram-panel");
+  const top = DATA?.tfidf_bigram?.top_terms || [];
+  if (!top.length) { panel.hidden = true; return; }
+  panel.hidden = false;
+
+  // cloud
+  const box = $("#bigram-cloud");
+  box.innerHTML = "";
+  const items = (DATA?.tfidf_bigram?.wordcloud_data || top).slice(0, 30);
+  const vals = items.map((d) => weightOf(d));
+  const max = Math.max(...vals), min = Math.min(...vals);
+  items.forEach((d) => {
+    const w = weightOf(d);
+    const t = max === min ? 0.5 : (w - min) / (max - min);
+    const size = 13 + t * 38;
+    const span = el("span", "cloud__w", textOf(d));
+    span.style.fontSize = size.toFixed(1) + "px";
+    span.style.color = t > 0.66 ? "var(--red)" : t > 0.33 ? "var(--ink)" : "var(--ink-faint)";
+    span.style.opacity = (0.55 + t * 0.45).toFixed(2);
+    span.title = `${textOf(d)} | ${w.toFixed(4)}`;
+    box.appendChild(span);
+  });
+
+  // chart
+  const ctx = $("#bigram-chart");
+  if (bigramChart) { bigramChart.destroy(); bigramChart = null; }
+  const slice = top.slice(0, 15);
+  if (slice.length && typeof Chart !== "undefined") {
+    bigramChart = new Chart(ctx, {
+      type: "bar",
+      data: {
+        labels: slice.map((t) => t.term),
+        datasets: [{
+          data: slice.map((t) => t.score),
+          backgroundColor: "#2a4d72",
+          hoverBackgroundColor: "#1b1813",
+          borderWidth: 0,
+          barPercentage: 0.82,
+        }],
+      },
+      options: {
+        indexAxis: "y",
+        responsive: true,
+        plugins: { legend: { display: false }, tooltip: { displayColors: false } },
+        scales: {
+          x: { grid: { color: "#c9bfa8" }, ticks: { color: "#4a443a", font: { family: "JetBrains Mono", size: 10 } } },
+          y: { grid: { display: false }, ticks: { color: "#1b1813", font: { family: "JetBrains Mono", size: 11 } } },
+        },
+      },
+    });
+  }
+
+  // bow comparison table
+  const body = $("#bigram-bow-body");
+  body.innerHTML = "";
+  const rows = DATA?.tfidf_bigram?.bow_comparison || [];
+  if (!rows.length) {
+    const tr = el("tr"); const td = el("td", "doc__empty", "(tidak ada data)"); td.colSpan = 3;
+    tr.appendChild(td); body.appendChild(tr); return;
+  }
+  const maxTfidf = Math.max(...rows.map((r) => r.tfidf || 0)) || 1;
+  rows.forEach((r) => {
+    const tr = el("tr");
+    tr.appendChild(el("td", "", r.term));
+    const tf = el("td", "num");
+    const bar = el("span", "bow-bar");
+    bar.style.background = "var(--blue)";
+    bar.style.width = Math.max(2, ((r.tfidf || 0) / maxTfidf) * 60).toFixed(0) + "px";
+    tf.appendChild(bar);
+    tf.appendChild(document.createTextNode((r.tfidf ?? 0).toFixed(3)));
+    tr.appendChild(tf);
+    tr.appendChild(el("td", "num", String(r.bow ?? 0)));
+    body.appendChild(tr);
+  });
+}
+
 /* ---------- 04 similarity (optional) ---------- */
 function renderSimilarity() {
   const rows = DATA?.tfidf?.similarity || DATA?.similarity || [];
@@ -375,6 +463,11 @@ function renderWord2Vec() {
 function indexById(arr) {
   const m = {};
   (arr || []).forEach((r) => { m[r.id] = r.tokens || []; });
+  return m;
+}
+function indexLangById(arr) {
+  const m = {};
+  (arr || []).forEach((r) => { m[r.id] = r.lang || ""; });
   return m;
 }
 function shortId(id) { id = String(id); return id.length > 8 ? id.slice(0, 6) + ".." : id; }

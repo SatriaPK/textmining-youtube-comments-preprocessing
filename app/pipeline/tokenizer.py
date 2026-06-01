@@ -54,18 +54,20 @@ def tokenize_spacy(text: str) -> list[str]:
     return remove_stopwords(_clean_tokens(tokens))
 
 
-def tokenize_nltk_batch(texts: list[str]) -> list[list[str]]:
+def tokenize_nltk_batch(texts: list[str], langs: list[str] | None = None) -> list[list[str]]:
+    langs = langs if langs is not None else ["id"] * len(texts)
     return [
-        remove_stopwords(_clean_tokens(word_tokenize(t or "")))
-        for t in texts
+        remove_stopwords(_clean_tokens(word_tokenize(t or "")), lg)
+        for t, lg in zip(texts, langs)
     ]
 
 
-def tokenize_spacy_batch(texts: list[str]) -> list[list[str]]:
+def tokenize_spacy_batch(texts: list[str], langs: list[str] | None = None) -> list[list[str]]:
+    langs = langs if langs is not None else ["id"] * len(texts)
     docs = nlp.pipe((t or "" for t in texts), batch_size=64)
     return [
-        remove_stopwords(_clean_tokens([tok.text for tok in doc]))
-        for doc in docs
+        remove_stopwords(_clean_tokens([tok.text for tok in doc]), lg)
+        for doc, lg in zip(docs, langs)
     ]
 
 
@@ -80,11 +82,12 @@ def lemmatize_spacy(text: str) -> list[str]:
     return remove_stopwords(_clean_tokens(lemmas))
 
 
-def lemmatize_spacy_batch(texts: list[str]) -> list[list[str]]:
+def lemmatize_spacy_batch(texts: list[str], langs: list[str] | None = None) -> list[list[str]]:
+    langs = langs if langs is not None else ["id"] * len(texts)
     docs = nlp.pipe((t or "" for t in texts), batch_size=64)
     return [
-        remove_stopwords(_clean_tokens([_lemma_of(tok) for tok in doc]))
-        for doc in docs
+        remove_stopwords(_clean_tokens([_lemma_of(tok) for tok in doc]), lg)
+        for doc, lg in zip(docs, langs)
     ]
 
 

@@ -502,6 +502,20 @@ code.tok, .console__hint code {
   background: var(--paper);
 }
 .doc__body { padding: 11px 14px; font-size: 13px; }
+.lang-badge {
+  display: inline-block;
+  margin-top: 4px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  padding: 1px 5px;
+  border: 1px solid var(--ink);
+  background: var(--paper);
+  color: var(--ink);
+}
+.lang-en { background: var(--blue); color: var(--paper); border-color: var(--blue); }
+.lang-id { background: var(--red); color: var(--paper); border-color: var(--red); }
+.lang-unknown { color: var(--ink-faint); border-color: var(--ink-faint); }
 .doc__text { color: var(--ink); }
 .doc__text.cleaned { color: var(--ink-soft); }
 .tok {

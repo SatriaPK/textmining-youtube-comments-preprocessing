@@ -13,9 +13,9 @@ DEFAULT_MODEL_PATH = "data/models/word2vec.model"
 
 def train_word2vec(
     sentences: list[list[str]],
-    vector_size: int = 100,
+    vector_size: int = 200,
     window: int = 5,
-    min_count: int = 1,
+    min_count: int = 3,
     workers: int = 4,
     sg: int = 1,
     save_path: Optional[str] = DEFAULT_MODEL_PATH,
