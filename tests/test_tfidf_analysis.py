@@ -43,21 +43,18 @@ def sample_tfidf_df(spark):
         ["id_str", "tokens_stemmed"],
     )
 
-    return compute_tfidf(
+    tfidf_df, vocabulary, idf_values = compute_tfidf(
         df,
         token_col="tokens_stemmed",
     )
+    return tfidf_df, vocabulary, idf_values
 
 
 def test_extract_top_n(sample_tfidf_df):
-    vocabulary = (
-        sample_tfidf_df
-        .select("vocabulary")
-        .first()["vocabulary"]
-    )
+    tfidf_df, vocabulary, _ = sample_tfidf_df
 
     result = extract_top_n(
-        sample_tfidf_df,
+        tfidf_df,
         vocabulary,
         n=5,
     )
@@ -74,14 +71,10 @@ def test_extract_top_n(sample_tfidf_df):
 
 
 def test_compare_bow_tfidf(sample_tfidf_df):
-    vocabulary = (
-        sample_tfidf_df
-        .select("vocabulary")
-        .first()["vocabulary"]
-    )
+    tfidf_df, vocabulary, _ = sample_tfidf_df
 
     result = compare_bow_tfidf(
-        sample_tfidf_df,
+        tfidf_df,
         vocabulary,
     )
 
@@ -99,8 +92,10 @@ def test_compare_bow_tfidf(sample_tfidf_df):
 
 
 def test_compute_similarity(sample_tfidf_df):
+    tfidf_df, _, _ = sample_tfidf_df
+
     result = compute_similarity(
-        sample_tfidf_df,
+        tfidf_df,
     )
 
     assert isinstance(result, list)
@@ -118,8 +113,10 @@ def test_compute_similarity(sample_tfidf_df):
 
 
 def test_compute_similarity_sorted(sample_tfidf_df):
+    tfidf_df, _, _ = sample_tfidf_df
+
     result = compute_similarity(
-        sample_tfidf_df,
+        tfidf_df,
     )
 
     similarities = [

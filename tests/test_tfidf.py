@@ -89,26 +89,25 @@ def test_compute_idf_invalid_mode():
 
 
 def test_compute_tfidf_schema(sample_df):
-    out = compute_tfidf(sample_df, "tokens_stemmed")
+    out, vocab, idf_values = compute_tfidf(sample_df, "tokens_stemmed")
     assert out.columns == TFIDF_COLUMNS
     schema_map = {f.name: f.dataType.simpleString() for f in out.schema.fields}
     assert schema_map["id_str"] == "string"
     assert schema_map["tokens_stemmed"] == "array<string>"
     assert schema_map["tf_vector"] == "vector"
     assert schema_map["tfidf_vector"] == "vector"
-    assert schema_map["idf_vector"] == "array<float>"
-    assert schema_map["vocabulary"] == "array<string>"
+    assert isinstance(vocab, list)
+    assert all(isinstance(v, str) for v in vocab)
+    assert isinstance(idf_values, list)
+    assert len(idf_values) == len(vocab)
+    assert all(isinstance(v, float) for v in idf_values)
 
 
 def test_compute_tfidf_values(sample_df):
-    out = compute_tfidf(sample_df, "tokens_stemmed", idf_mode="standard")
+    out, vocab, idf_vec = compute_tfidf(
+        sample_df, "tokens_stemmed", idf_mode="standard"
+    )
     rows = out.collect()
-    vocab = rows[0].vocabulary
-    idf_vec = rows[0].idf_vector
-
-    for r in rows:
-        assert r.vocabulary == vocab
-        assert r.idf_vector == idf_vec
 
     for r in rows:
         tf = r.tf_vector
